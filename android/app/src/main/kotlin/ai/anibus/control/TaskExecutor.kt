@@ -64,32 +64,30 @@ class TaskExecutor(
         // The launch intent and the target window's arrival race: right after
         // a launch the foreground is still our own app for a moment, and a
         // single early sample once reported "Opened settings — foreground is
-        // ai.anibus", a dishonest message. Poll until the foreground settles
-        // on a real, non-self app (or we run out of patience).
-        var settled: String? = null
+        // ai.anibus", a dishonest message. Wait until the foreground leaves
+        // our own window (or we run out of patience), but let the
+        // verification below be based on a FRESH sample taken after the wait:
+        // the value seen mid-wait can be stale by the time we act on it.
         for (attempt in 0 until fgAttempts.coerceAtLeast(1)) {
             if (attempt > 0) sleeper(settleMs)
             val fg = session.currentForegroundApp()
-            if (fg != null && fg != NodeFinder.SELF_PACKAGE) {
-                settled = fg
-                break
-            }
+            if (fg != null && fg != NodeFinder.SELF_PACKAGE) break
         }
         val fg = session.currentForegroundApp()
         val tree = session.captureTree()
         return when {
-            settled != null -> {
+            fg != null && fg != NodeFinder.SELF_PACKAGE -> {
                 // P2: verify the package that actually arrived. Launching
                 // "settings" but finding some unrelated app in front would
                 // otherwise be reported as success.
                 val wantsSettings = task.appName.trim().lowercase().contains("settings")
-                if (wantsSettings && !isSettingsPackage(settled)) {
+                if (wantsSettings && !isSettingsPackage(fg)) {
                     Outcome.Failed(
-                        "I launched ${task.appName}, but a different app (\"$settled\") " +
+                        "I launched ${task.appName}, but a different app (\"$fg\") " +
                             "came to the foreground, so I stopped to be safe.",
                     )
                 } else {
-                    Outcome.Success("Opened ${task.appName} — foreground is now \"$settled\".")
+                    Outcome.Success("Opened ${task.appName} — foreground is now \"$fg\".")
                 }
             }
             fg == null && tree == null ->
@@ -247,15 +245,48 @@ class TaskExecutor(
             )
         }
 
+        // P0: verify there actually IS an editable text field on screen BEFORE
+        // dispatching. Without this check a dispatch failure ("ok" == false)
+        // was ambiguous — it could mean "no field is focused" or "the events
+        // did not land" — and the honest answer is different in each case.
+        // Presence of an EditText node is positive evidence of a text target;
+        // its absence fails closed.
+        if (!hasEditableField(nowTree)) {
+            return Outcome.Failed(
+                "There is no focused text input field visible on this screen, so I did not type anything.",
+            )
+        }
+
         val before = TreeSignature.of(nowTree)
         val ok = session.typeText(task.text)
-        if (!ok) return Outcome.Failed("No text input field is focused, so I could not type.")
+        if (!ok) return Outcome.Failed(
+            "I saw the text input field, but the input events could not be dispatched.",
+        )
         sleeper(settleMs)
         val after = TreeSignature.of(session.captureTree())
         return if (after != before) Outcome.Success("Typed \"${task.text}\".")
         else Outcome.NoVisibleChange(
             "I sent the typing event but cannot see the text appear on screen.",
         )
+    }
+
+    /** Fully-qualified class names that behave as editable text targets. */
+    private val EDITABLE_FIELD_CLASS = "android.widget.EditText"
+
+    /** True when [root]'s tree contains an editable text field node. */
+    private fun hasEditableField(root: UiNode?): Boolean {
+        if (root == null) return false
+        var found = false
+        fun visit(n: UiNode) {
+            if (found) return
+            if (n.className == EDITABLE_FIELD_CLASS) {
+                found = true
+                return
+            }
+            n.children.forEach(::visit)
+        }
+        visit(root)
+        return found
     }
 
     // --------------------------------------------------------------- wifi
@@ -294,39 +325,31 @@ class TaskExecutor(
         "wlan", "saved networks", "available networks", "add network",
     )
 
-    /** Whole-word tokens whose SHRINKING count marks leaving the root page. */
-    private val rootSiblingTokens = listOf("bluetooth", "airplane mode", "mobile network", "hotspot", "vpn")
-
     /**
-     * True when the after-tree looks like a Wi-Fi settings destination:
+     * True when the after-tree shows POSITIVE destination evidence that the
+     * Wi-Fi settings screen opened:
      *  - a strong Wi-Fi marker is visible in [after]; or
-     *  - a whole-word "wifi"/"wlan" token newly appeared in [after]; or
-     *  - enough sibling entries of the root list disappeared, which on real
-     *    devices happens when a sub-page opens over the settings root.
-     * Fails closed on null trees.
+     *  - a whole-word "wifi"/"wlan" token NEWLY appeared in [after]
+     *    (present in [after] but absent from [before]).
+     * Nothing else counts. A screen that merely re-rendered — a toast, a
+     * dialog, an unrelated page — carries no Wi-Fi-specific evidence and must
+     * not be spun into success; the disappearance of sibling root-list
+     * tokens ("bluetooth", "vpn", …) was previously accepted as evidence but
+     * proves nothing about where the tap LANDED, so it is no longer a
+     * success signal. Fails closed on null trees.
      */
     private fun wifiEvidence(before: UiNode?, after: UiNode?): Boolean {
         if (before == null || after == null) return false
-        val beforeTexts = visibleTexts(before)
-        val afterTexts = visibleTexts(after)
 
-        for (text in afterTexts) {
+        for (text in visibleTexts(after)) {
             for (marker in strongWifiMarkers) {
                 if (text.contains(marker)) return true
             }
         }
 
-        val wifiAfter = afterTexts.any { wholeWord(it, "wifi") || wholeWord(it, "wlan") }
-        val wifiBefore = beforeTexts.any { wholeWord(it, "wifi") || wholeWord(it, "wlan") }
-        if (wifiAfter && !wifiBefore) return true
-
-        val beforeSiblings = rootSiblingTokens.count { token ->
-            beforeTexts.any { wholeWord(it, token) }
-        }
-        val afterSiblings = rootSiblingTokens.count { token ->
-            afterTexts.any { wholeWord(it, token) }
-        }
-        return beforeSiblings >= 2 && afterSiblings < beforeSiblings
+        val wifiAfter = visibleTexts(after).any { wholeWord(it, "wifi") || wholeWord(it, "wlan") }
+        val wifiBefore = visibleTexts(before).any { wholeWord(it, "wifi") || wholeWord(it, "wlan") }
+        return wifiAfter && !wifiBefore
     }
 
     /** Collects usable texts (dash-folded to spaces + lowercased), skipping our own package. */
@@ -388,6 +411,12 @@ class TaskExecutor(
 
 /**
  * Cheap, order-stable summary of a UI tree used to detect visible change.
+ *
+ * Per-node data is wrapped in explicit `[...]` brackets, so sibling boundary
+ * ambiguities ("AB"+"C" concatenating identically to "A"+"BC") can never
+ * collide — every node's contribution is unambiguously delimited. A non-null
+ * per-node [packageName][UiNode.packageName] is also folded in, so a node
+ * re-parented from another window cannot hide inside an unchanged signature.
  */
 object TreeSignature {
     fun zero(): String = "|empty|"
@@ -396,11 +425,14 @@ object TreeSignature {
         if (root == null) return zero()
         val sb = StringBuilder()
         fun visit(n: UiNode) {
+            sb.append('[')
+            n.packageName?.let { sb.append(it).append('/') }
             sb.append(n.text ?: "")
             sb.append('~').append(n.contentDescription ?: "")
             sb.append('#').append(n.clickable)
             sb.append('(').append(n.bounds).append(')')
             n.children.forEach(::visit)
+            sb.append(']')
         }
         visit(root)
         return sb.toString()

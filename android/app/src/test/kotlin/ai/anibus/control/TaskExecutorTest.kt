@@ -157,12 +157,15 @@ class TaskExecutorTest {
     @Test
     fun `type text success is verified against the tree`() {
         val session = FakeScreenSession()
-        val before = node(text = "search box")
-        val after = node(text = "search box hello")
+        // The screen must actually show an editable field: the presence check
+        // for an EditText node fails CLOSED before any events are sent.
+        val before = node(text = "search box", className = "android.widget.EditText")
+        val after = node(text = "search box hello", className = "android.widget.EditText")
         session.treeSupplier = { if (session.dispatchCount > 0) after else before }
 
         val outcome = executor(session).execute(PhoneTask.TypeText("hello"))
         assertTrue(outcome is Outcome.Success)
+        assertEquals("Typed \"hello\".", (outcome as Outcome.Success).detail)
         assertEquals(listOf("hello"), session.typed)
     }
 
@@ -178,15 +181,100 @@ class TaskExecutorTest {
     }
 
     @Test
-    fun `type text without a focused field is reported honestly`() {
+    fun `type text without an editable field fails closed and dispatches nothing`() {
         val session = FakeScreenSession().apply {
             treeSupplier = { node(text = "search box") }
+        }
+        val outcome = executor(session).execute(PhoneTask.TypeText("hello"))
+        assertTrue(outcome is Outcome.Failed)
+        // The absence of an EditText node on screen is the honest reason:
+        // no focused field means no typing can be meaningfully verified.
+        assertTrue(
+            (outcome as Outcome.Failed)
+                .reason.contains("There is no focused text input field"),
+        )
+        // Fail-closed: nothing was dispatched at all.
+        assertTrue(session.typed.isEmpty())
+        assertEquals(0, session.dispatchCount)
+    }
+
+    @Test
+    fun `type text dispatch failure with a visible field is reported honestly`() {
+        val session = FakeScreenSession().apply {
+            treeSupplier = { node(text = "search box", className = "android.widget.EditText") }
             typeResult = false
         }
         val outcome = executor(session).execute(PhoneTask.TypeText("hello"))
         assertTrue(outcome is Outcome.Failed)
-        assertTrue((outcome as Outcome.Failed).reason.contains("No text input field"))
+        // A visible editable field + a failed dispatch is a DIFFERENT honest
+        // answer from "no field exists": the events could not land.
+        assertTrue(
+            (outcome as Outcome.Failed)
+                .reason.contains(
+                    "I saw the text input field, but the input events could not be dispatched",
+                ),
+        )
+        // Exactly one dispatch attempt was made — the failure is about the
+        // events landing, not about a missing field.
         assertEquals(listOf("hello"), session.typed)
+        assertEquals(0, session.dispatchCount)
+    }
+
+    // ------------------------------------------------- TreeSignature unit tests
+
+    @Test
+    fun `tree signature delimits siblings so concatenations cannot collide`() {
+        val abC = TreeSignature.of(
+            node(children = listOf(node(text = "AB"), node(text = "C"))),
+        )
+        val aBC = TreeSignature.of(
+            node(children = listOf(node(text = "A"), node(text = "BC"))),
+        )
+        assertTrue(abC.isNotEmpty())
+        // "AB"+"C" and "A"+"BC" concatenate identically; only proper node
+        // delimiters keep them distinct.
+        assertTrue(abC != aBC)
+    }
+
+    @Test
+    fun `tree signature changes when the root package changes`() {
+        val ours = node(packageName = "com.android.settings", children = listOf(row("Display")))
+        val forged = node(packageName = "app.forged", children = listOf(row("Display")))
+        // The root's own package is folded into BOTH variants: a window
+        // re-parented under another package can never hide in a match.
+        assertTrue(TreeSignature.of(ours) != TreeSignature.of(forged))
+        assertTrue(
+            TreeSignature.ofWithPackage(ours) != TreeSignature.ofWithPackage(forged),
+        )
+    }
+
+    @Test
+    fun `tree signature of a null tree is the shared zero value`() {
+        assertEquals(TreeSignature.zero(), TreeSignature.of(null))
+        assertEquals(TreeSignature.zero(), TreeSignature.ofWithPackage(null))
+        assertTrue(TreeSignature.of(node(text = "any")).isNotEmpty())
+    }
+
+    // ------------------------------------------------- wifi destination evidence
+
+    @Test
+    fun `wifi sibling disappearance is no longer accepted as destination evidence`() {
+        val session = FakeScreenSession()
+        // Tapping the Wi-Fi row navigates somewhere else: the tapped row and
+        // its siblings vanish. Their DISAPPEARANCE proves nothing about where
+        // the tap landed — historically this was spun into a false success.
+        val before = node(children = listOf(row("Wi-Fi"), row("Bluetooth")))
+        val after = node(children = listOf(row("Bluetooth")))
+        session.treeSupplier = { if (session.dispatchCount > 0) after else before }
+
+        val outcome = executor(session).execute(PhoneTask.FindAndTap("wi-fi"))
+        assertTrue(outcome is Outcome.Failed)
+        assertTrue(
+            (outcome as Outcome.Failed)
+                .reason.contains("could not confirm the Wi-Fi settings screen opened"),
+        )
+        // The tap did happen; the verdict is honest uncertainty, not silence.
+        assertEquals(1, session.taps.size)
     }
 
     // ------------------------------------------- transition race + self guard

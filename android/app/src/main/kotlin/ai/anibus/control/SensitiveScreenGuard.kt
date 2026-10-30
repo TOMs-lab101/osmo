@@ -43,10 +43,19 @@ object SensitiveScreenGuard {
      * On-screen phrases checked as whole words (multi-word phrases allow any
      * whitespace between the words). Dashes are folded to spaces first, so
      * "Sign-In", "sign in", and "sign‑in" (U+2011) all match.
+     *
+     * Beyond the original credential/banking phrases this covers the common
+     * authentication/PIN/OTP surfaces: a lock screen or verification prompt
+     * shows "PIN", "security code", "one time code", etc. — any of which
+     * means the action blocks. Whole-word matching keeps false positives out
+     * ("passwordless", "pinterest" do not match), and a wrong positive only
+     * costs a refused action — fail closed is the intended behavior.
      */
     private val sensitivePhrases = listOf(
-        "sign in", "log in", "login", "password", "passcode",
+        "sign in", "log in", "login", "password", "passcode", "passphrase",
+        "pin", "pin code", "security code", "cvv",
         "credit card", "debit card", "payment", "banking",
+        "verification code", "authentication code", "otp", "one time code",
     )
 
     /** A visible credential form = a username-ish field AND a password-ish one. */

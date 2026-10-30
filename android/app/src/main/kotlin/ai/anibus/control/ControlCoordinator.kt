@@ -6,9 +6,8 @@ package ai.anibus.control
  *
  *  - Every task classified [ActionPolicy.PolicyVerdict.NEEDS_APPROVAL] waits
  *    for a typed approval in chat ("approve" / "approve all") before it runs.
- *  - Literal tokens in the user's own command text grant their own steps:
- *    "open settings and find wi-fi" auto-grants the wi-fi step because the
- *    user typed it; other targets ask in chat before being touched.
+ *    No natural-language token or phrase grants a step on its own: chat text
+ *    is never treated as consent.
  *  - "approve" grants only the paused step; anything else that needs
  *    approval later in the run re-asks. "approve all" unblocks the rest.
  *  - [ActionPolicy.PolicyVerdict.FORBIDDEN] tasks are refused, always.
@@ -19,8 +18,10 @@ class ControlCoordinator(
     private val session: ScreenSession,
     private val screenHeightProvider: () -> Int,
     private val sleeper: (Long) -> Unit = { },
-    /** Injectable clock so approval TTL behavior is testable on the JVM. */
-    private val clock: () -> Long = System::currentTimeMillis,
+    /** Injectable clock so approval TTL behavior is testable on the JVM.
+     *  Default is a monotonic millisecond clock: wall-clock changes (user
+     *  changing the system time) must not extend an approval's lifetime. */
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
     /**
      * Approvals expire. A very old "approve" must not silently resurrect a
      * run the user asked for ages ago while the world moved on.
@@ -50,12 +51,14 @@ class ControlCoordinator(
         val agentMessages: List<String>,
     )
 
+    /** Serialized so a concurrent "approve" cannot double-consume one
+     *  pending run: consumption is checked-then-cleared atomically. */
+    @Synchronized
     fun handleUserText(raw: String): Turn {
         val text = raw.trim()
 
         pending?.let {
-            val lower = text.lowercase()
-            when (lower) {
+            when (text.lowercase()) {
                 "approve" -> return approveRemaining(grantAll = false)
                 "approve all" -> return approveRemaining(grantAll = true)
                 "deny", "cancel" -> return denyTurn()
@@ -72,18 +75,19 @@ class ControlCoordinator(
                 ?: return Turn(isPhoneCommand = false, agentMessages = listOf(dropNotice))
             return Turn(
                 isPhoneCommand = true,
-                agentMessages = listOf(dropNotice) + runTasks(tasks, lower, grantAll = false),
+                agentMessages = listOf(dropNotice) + runTasks(tasks, grantAll = false),
             )
         }
 
         val tasks = CommandParser.parse(text)
             ?: return Turn(isPhoneCommand = false, agentMessages = emptyList())
 
-        return Turn(isPhoneCommand = true, agentMessages = runTasks(tasks, text.lowercase(), grantAll = false))
+        return Turn(isPhoneCommand = true, agentMessages = runTasks(tasks, grantAll = false))
     }
 
     // -------------------------------------------------------- approval flow
 
+    @Synchronized
     private fun approveRemaining(grantAll: Boolean): Turn {
         val run = pending
             ?: return Turn(
@@ -103,7 +107,7 @@ class ControlCoordinator(
         messages += runTask(run.task)?.let(::outcomeText)
             ?: "An internal error stopped me before I could run the step you approved."
         if (run.remaining.isNotEmpty()) {
-            messages += runTasks(run.remaining, rawLower = "", grantAll = grantAll)
+            messages += runTasks(run.remaining, grantAll = grantAll)
         }
         return Turn(isPhoneCommand = true, agentMessages = messages)
     }
@@ -123,11 +127,14 @@ class ControlCoordinator(
      * Chat re-render tolerance: when the approval was asked with our own chat
      * window in the foreground, re-renders of that chat are expected while the
      * user reads and replies, so an unchanged self-rooted tree is accepted
-     * even though its fingerprint may differ. Third-party screens get no such
+     * even though its fingerprint may differ. The tolerance is strict about
+     * the foreground: the app on top must still be our own app (a re-render
+     * cannot change which window is up), so any other package in the
+     * foreground refuses the approval. Third-party screens get no such
      * tolerance: both package and fingerprint must match exactly.
      */
     private fun approvalStillValid(run: PendingRun): String? {
-        if (clock() > run.expiresAtMs) {
+        if (clock() >= run.expiresAtMs) {
             return "Too much time passed while I was waiting to run " +
                 "\"${describe(run.task)}\", so I dropped the approval. " +
                 PLEASE_RESEND
@@ -135,6 +142,7 @@ class ControlCoordinator(
         val fg = session.currentForegroundApp()
         val tree = session.captureTree()
         val chatReRender = run.boundForeground == NodeFinder.SELF_PACKAGE &&
+            fg == NodeFinder.SELF_PACKAGE &&
             tree?.packageName == NodeFinder.SELF_PACKAGE
         if (!chatReRender) {
             if (fg != run.boundForeground) {
@@ -161,11 +169,12 @@ class ControlCoordinator(
     // ---------------------------------------------------------------- runner
 
     /**
-     * The single core runner. Executes [tasks] in order unless it hits a
-     * step that needs approval it cannot self-grant, in which case it
-     * pauses, queues the rest into [pending], and stops.
+     * The single core runner. Executes [tasks] in order unless it hits a step
+     * that needs approval, in which case it pauses, queues the rest into
+     * [pending], and stops. [grantAll] is granted only by an explicit typed
+     * "approve all" — never by anything in the user's command text.
      */
-    private fun runTasks(tasks: List<PhoneTask>, rawLower: String, grantAll: Boolean): List<String> {
+    private fun runTasks(tasks: List<PhoneTask>, grantAll: Boolean): List<String> {
         val messages = mutableListOf<String>()
         for ((index, task) in tasks.withIndex()) {
             val verdict = ActionPolicy.verdict(task)
@@ -173,8 +182,7 @@ class ControlCoordinator(
                 verdict == ActionPolicy.PolicyVerdict.FORBIDDEN -> messages += refusedMessage(task)
                 verdict == ActionPolicy.PolicyVerdict.GRANTED -> messages += executedMessage(task)
                 else -> {
-                    val autoGrant = grantAll || rawLower.contains(targetToken(task))
-                    if (autoGrant) {
+                    if (grantAll) {
                         messages += executedMessage(task)
                     } else {
                         // Pause with evidence: bind this approval to the
@@ -221,13 +229,6 @@ class ControlCoordinator(
 
     private fun refusedMessage(task: PhoneTask): String =
         "I can't do \"${describe(task)}\" — I refuse destructive or privacy-sensitive actions."
-
-    private fun targetToken(task: PhoneTask): String = when (task) {
-        is PhoneTask.OpenApp -> task.appName.trim().lowercase()
-        is PhoneTask.FindAndTap -> task.label.trim().lowercase()
-        is PhoneTask.TypeText -> task.text.trim().lowercase()
-        else -> ""
-    }
 
     private fun describe(task: PhoneTask): String = when (task) {
         is PhoneTask.OpenApp -> "open ${task.appName}"
