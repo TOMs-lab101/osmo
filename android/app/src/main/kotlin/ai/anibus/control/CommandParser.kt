@@ -1,0 +1,94 @@
+package ai.anibus.control
+
+/**
+ * Strict grammar parser: typed text is matched ONLY if it forms a known
+ * command. Anything else does not parse, and the caller must answer honestly
+ * rather than pretend a feature exists.
+ *
+ * Compound commands like "open settings and find wi-fi" are split on the word
+ * "and" — but ONLY when every resulting chunk independently parses as a real
+ * command. Otherwise the whole text is tried as one single command, so free
+ * text such as "type dinner and wine" does not get mangled.
+ *
+ * Single-command grammar (case-insensitive, trimmed):
+ *  - "open <app>"               -> OpenApp(app)
+ *  - "find <label>"             -> FindAndTap(label)
+ *  - "find <label> and tap"     -> FindAndTap(label)
+ *  - "tap <label>"              -> FindAndTap(label)
+ *  - "scroll up" / "scroll down"-> Scroll(UP / DOWN)
+ *  - "go home" / "home"         -> Home
+ *  - "back" / "go back"         -> Back
+ *  - "type <text>"              -> TypeText(text)
+ */
+object CommandParser {
+
+    /** Parses [raw]; returns null when it is not an understood command (set). */
+    fun parse(raw: String): List<PhoneTask>? {
+        val text = raw.trim()
+        if (text.isEmpty()) return null
+
+        // Compound commands are tried FIRST, so multi-verb commands such as
+        // "open settings and find wi-fi" are not swallowed by the greedy
+        // "open " prefix. Every chunk must parse on its own; when any chunk
+        // fails, the whole text falls back to one single command — so free
+        // text such as "type dinner and wine" is not mangled.
+        val chunks = text.split(Regex("\\s+and\\s+", RegexOption.IGNORE_CASE))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (chunks.size > 1) {
+            val parsed = chunks.map { parseSingle(it) }
+            if (parsed.all { it != null }) return parsed.filterNotNull()
+        }
+
+        parseSingle(text)?.let { return listOf(it) }
+        return null
+    }
+
+    private fun parseSingle(text: String): PhoneTask? {
+        if (text.isEmpty()) return null
+        val t = text.lowercase()
+
+        // "open <app>"
+        if (t.startsWith("open ")) {
+            val app = text.substring(5).trim()
+            return if (app.isEmpty()) null else PhoneTask.OpenApp(app)
+        }
+
+        // "scroll up" / "scroll down"
+        when {
+            t.startsWith("scroll down") -> return PhoneTask.Scroll(ScrollDirection.DOWN)
+            t.startsWith("scroll up") -> return PhoneTask.Scroll(ScrollDirection.UP)
+        }
+
+        // "find <label> and tap" — trailing "and tap" is grammar, not label.
+        if (t.startsWith("find ")) {
+            val remainder = text.substring(5).trim()
+            val label = if (t.endsWith("and tap") && remainder.length >= 7) {
+                remainder.substring(0, remainder.length - 7).trim()
+            } else {
+                remainder
+            }
+            return if (label.isNotEmpty()) PhoneTask.FindAndTap(label) else null
+        }
+
+        // "tap <label>"
+        if (t.startsWith("tap ")) {
+            val label = text.substring(4).trim()
+            return if (label.isEmpty()) null else PhoneTask.FindAndTap(label)
+        }
+
+        // "go home" / "home"
+        if (t == "go home" || t == "home") return PhoneTask.Home
+
+        // "go back" / "back"
+        if (t == "go back" || t == "back") return PhoneTask.Back
+
+        // "type <text>"
+        if (t.startsWith("type ")) {
+            val payload = text.substring(5).trim()
+            return if (payload.isEmpty()) null else PhoneTask.TypeText(payload)
+        }
+
+        return null
+    }
+}

@@ -1,0 +1,25 @@
+# Gradle
+.gradle/
+build/
+**/build/
+.gradle-user-home/
+.kotlin/
+.android-user-home/
+.runtime-home/
+
+# Local configuration
+local.properties
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Kotlin/Native & misc build output
+captures/
+.externalNativeBuild/
+.cxx/
+
+# OS
+Thumbs.db
+.DS_Store

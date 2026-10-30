@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Anibus launcher: a shadow spirit with tall jackal-like ears and glow eyes. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Left ear -->
+    <path
+        android:fillColor="#1C2630"
+        android:pathData="M42,52 C40,42 38,33 40,26 C42,20 45,22 47,28 C49,34 50,44 50,52 Z" />
+    <!-- Right ear -->
+    <path
+        android:fillColor="#1C2630"
+        android:pathData="M58,52 C58,44 59,34 61,28 C63,22 66,20 68,26 C70,33 68,42 66,52 Z" />
+    <!-- Head -->
+    <path
+        android:fillColor="#24313D"
+        android:pathData="M54,30 C63,30 69,36 69,45 C69,52 66,56 63,59 L45,59 C42,56 39,52 39,45 C39,36 45,30 54,30 Z" />
+    <!-- Body / robe tapering into shadow -->
+    <path
+        android:fillColor="#1A232C"
+        android:pathData="M45,58 C42,66 38,76 37,84 L71,84 C70,76 66,66 63,58 Z" />
+    <!-- Faint teal rim on the head -->
+    <path
+        android:fillColor="#5EEAD4"
+        android:pathData="M54,30 C63,30 69,36 69,45 C69,47 68.8,49 68.3,50.6 C67.5,43.5 61.6,38.5 54,38.5 C46.4,38.5 40.5,43.5 39.7,50.6 C39.2,49 39,47 39,45 C39,36 45,30 54,30 Z"
+        android:fillAlpha="0.45" />
+    <!-- Glow eyes -->
+    <path
+        android:fillColor="#5EEAD4"
+        android:pathData="M46.6,46.5 C49,46.5 50.8,48 50.8,49.6 C50.8,50.2 50.2,50.6 49.2,50.6 C47.2,50.6 44.8,49.4 44.8,47.9 C44.8,47.1 45.5,46.5 46.6,46.5 Z" />
+    <path
+        android:fillColor="#5EEAD4"
+        android:pathData="M61.4,46.5 C62.5,46.5 63.2,47.1 63.2,47.9 C63.2,49.4 60.8,50.6 58.8,50.6 C57.8,50.6 57.2,50.2 57.2,49.6 C57.2,48 59,46.5 61.4,46.5 Z" />
+</vector>
