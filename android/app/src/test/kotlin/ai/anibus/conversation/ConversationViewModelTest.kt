@@ -290,7 +290,7 @@ class ConversationViewModelTest {
         )
         val vm = buildVm(provider, UnconfinedTestDispatcher(testScheduler), ToolRegistry(listOf(tapper)))
         vm.selectModel(ModelInfo(model))
-        vm.onDraftChange("Tap somewhere?")
+        vm.onDraftChange("Ask the model to tap somewhere")
         vm.sendMessage()
 
         // P0 boundary: no approval flow, no execution, fail closed with a notice.
