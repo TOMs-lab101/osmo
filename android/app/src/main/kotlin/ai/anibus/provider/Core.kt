@@ -170,9 +170,22 @@ data class ProviderError(
 
 /** Errors are normalized at adapter boundaries; raw provider payloads must not contain secrets. */
 sealed class ProviderException(
-    val error: ProviderError,
+    var error: ProviderError,
     cause: Throwable? = null,
 ) : Exception(error.message, cause) {
+    /**
+     * Enriches this exception's error in place with adapter context — provider id
+     * and runtime request id — without overwriting values already present, so the
+     * SAME sealed subtype can be rethrown after enrichment. [NotConfigured] skips
+     * enrichment: it is a configuration error surfaced exactly as thrown.
+     */
+    fun enrich(providerId: ProviderId? = null, requestId: RequestId? = null) {
+        if (this === NotConfigured) return
+        error = error.copy(
+            providerId = error.providerId ?: providerId,
+            requestId = error.requestId ?: requestId,
+        )
+    }
     class Auth(message: String, providerId: ProviderId? = null, cause: Throwable? = null) : ProviderException(
         ProviderError(ProviderErrorCode.AUTHENTICATION, message, providerId), cause,
     )
