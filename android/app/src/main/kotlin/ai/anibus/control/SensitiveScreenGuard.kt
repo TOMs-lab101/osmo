@@ -36,7 +36,7 @@ object SensitiveScreenGuard {
     private val sensitivePackageTokens = listOf(
         "bank", "paypal", "venmo", "zelle", "wallet", "coinbase",
         "revolut", "chase", "amex", "cashapp", "applepay", "googlepay",
-        "authenticator",
+        "authenticator", "pin",
     )
 
     /**
@@ -62,9 +62,12 @@ object SensitiveScreenGuard {
     private val usernameFieldPhrases = listOf("email", "email address", "phone number", "username")
     private val passwordFieldPhrases = listOf("password", "passcode", "confirm password")
 
-    /** Same Unicode dash family NodeFinder folds for matching queries. */
+    /** Same Unicode dash family NodeFinder folds for matching queries, plus
+     * the plain ASCII hyphen — phrases like "sign-in" must match "sign in".
+     */
     private val dashVariants = charArrayOf(
-        '\u2010', // hyphen
+        '\u002D', // ASCII hyphen
+        '\u2010', // hyphen (U+2010)
         '\u2011', // non-breaking hyphen
         '\u2012', // figure dash
         '\u2013', // en dash
@@ -88,24 +91,67 @@ object SensitiveScreenGuard {
                 listOf("no-tree"),
             )
         }
+        // Fail closed: if we cannot name what is on top of the screen, we do
+        // not act. A null foreground paired with a plausible-looking tree
+        // must never pass as "ordinary".
+        if (foregroundPackage == null) {
+            return Verdict.Blocked(
+                refusal("the application on top of the screen could not be identified"),
+                listOf("no-foreground"),
+            )
+        }
         if (foregroundPackage == NodeFinder.SELF_PACKAGE) return selfBlocked()
         if (tree.packageName == NodeFinder.SELF_PACKAGE) return selfBlocked()
+
+        // Fail closed: the tree we captured must be rooted in the app that
+        // claims the foreground, or the two observations disagree and one of
+        // them is stale/spoofed.
+        if (tree.packageName != null && tree.packageName != foregroundPackage) {
+            return Verdict.Blocked(
+                refusal("the declared foreground app does not match the screen I can see"),
+                listOf("tree-foreground-mismatch"),
+            )
+        }
 
         val texts = mutableListOf<String>()
         val packages = mutableListOf<String>()
         tree.packageName?.let { packages += it }
+        // Node-state signals: metadata visible in the tree itself.
+        val stateSignals = mutableListOf<String>()
+        // Focused editable target, gathered during the same walk.
+        var focusedEditable: UiNode? = null
         walk(tree) { node ->
             node.packageName
                 ?.takeIf { it.isNotBlank() && it != NodeFinder.SELF_PACKAGE }
                 ?.let { packages += it }
             node.text?.takeIf { it.isNotBlank() }?.let { texts += it }
             node.contentDescription?.takeIf { it.isNotBlank() }?.let { texts += it }
+            if (node.password) stateSignals += "password-field"
+            if (isMaskedEntry(node.text) || isMaskedEntry(node.contentDescription)) {
+                stateSignals += "masked-entry"
+            }
+            if (node.focused && node.editable && focusedEditable == null) {
+                focusedEditable = node
+            }
         }
         if (texts.isEmpty()) {
             return Verdict.Blocked(
                 refusal("no readable text was found on the screen"),
                 listOf("no-readable-text"),
             )
+        }
+
+        // A focused editable field whose content slots (its text AND its
+        // contentDescription) are all blank-or-masked is an unlabeled input —
+        // the classic shape of a hidden or minimalist credential prompt. If
+        // every slot is masked, or every slot is empty, the agent has nothing
+        // it can read to know what this field is for; regardless of whatever
+        // else is on screen, we do not type into it.
+        focusedEditable?.let { field ->
+            val slots = listOfNotNull(field.text, field.contentDescription)
+            val unlabeled = slots.isEmpty() ||
+                slots.all { it.isBlank() || isMaskedEntry(it) }
+            if (unlabeled) stateSignals += "unlabeled-input"
         }
 
         val signals = mutableListOf<String>()
@@ -123,13 +169,19 @@ object SensitiveScreenGuard {
         val passwordPresent = passwordRegexes.any { it.containsMatchIn(joined) }
         if (usernamePresent && passwordPresent) signals += "credential-form"
 
-        if (signals.isEmpty()) return Verdict.Allowed
+        val allSignals = signals + stateSignals
+        if (allSignals.isEmpty()) return Verdict.Allowed
         return Verdict.Blocked(
             refusal(
-                "the screen looks like a banking, payment, or sign-in surface " +
-                    "(${signals.joinToString()})",
+                if (signals.isEmpty()) {
+                    "the screen contains a secure text-input surface " +
+                        "(${allSignals.joinToString()}) that I do not type into"
+                } else {
+                    "the screen looks like a banking, payment, or sign-in surface " +
+                        "(${allSignals.joinToString()})"
+                },
             ),
-            signals,
+            allSignals,
         )
     }
 
@@ -148,6 +200,22 @@ object SensitiveScreenGuard {
         val sb = StringBuilder(s.length)
         for (c in s) sb.append(if (c in dashVariants) ' ' else c)
         return sb.toString()
+    }
+
+    /**
+     * A value is a masked entry when, ignoring whitespace, it is at least
+     * three characters long and every character is a masking glyph.
+     * "•", "●", "*", "·" and friends all render identically — the visible
+     * content carries no information beyond "this is a secret".
+     */
+    private val maskingChars = charArrayOf(
+        '•', '●', '*', '·', '⋅', '∙', '○', '◯', '◦', '‣', '▪', '■',
+    )
+
+    private fun isMaskedEntry(value: String?): Boolean {
+        if (value.isNullOrBlank()) return false
+        val stripped = value.filter { !it.isWhitespace() }
+        return stripped.length >= 3 && stripped.all { it in maskingChars }
     }
 
     /** Whole-word phrase regex: "passwordless" must NOT match "password". */

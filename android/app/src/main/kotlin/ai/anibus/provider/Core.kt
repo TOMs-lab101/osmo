@@ -1,92 +1,213 @@
 package ai.anibus.provider
 
-/**
- * Core provider-domain types. Pure Kotlin, no Android dependencies, so the
- * provider layer stays unit-testable on the JVM.
- *
- * The engine talks ONLY through [LlmProvider]; nothing in the conversation
- * layer may know which provider is behind the interface or how it authenticates.
- */
+import java.math.BigDecimal
 
-// ------------------------------------------------------------------ messages
-
-/** role is one of "system", "user", "assistant" (locked to the wire vocab). */
-data class ChatMessage(
-    val role: Role,
-    val content: String,
-) {
-    enum class Role(val wire: String) { SYSTEM("system"), USER("user"), ASSISTANT("assistant") }
+/** Stable, provider-neutral identifiers. Wire identifiers remain provider-owned strings. */
+@JvmInline
+value class ProviderId(val value: String) {
+    init { require(value.isNotBlank()) { "Provider id must not be blank" } }
 }
 
-// ------------------------------------------------------------------- models
-
-/** A model a provider advertises; null fields mean "not reported by provider". */
-data class ModelInfo(
-    val id: String,
-    val contextTokens: Long? = null,
-    val supportsTools: Boolean? = null,
-)
-
-/** Static per-provider capability facts, honestly reported, never inferred. */
-data class ProviderCapabilities(
-    val supportsStreaming: Boolean,
-    val supportsModelDiscovery: Boolean,
-    val supportsToolCalling: Boolean,
-    val supportsUsageReporting: Boolean,
-    /** Only true when the provider genuinely offers an interactive OAuth/device flow. */
-    val supportsDeviceLogin: Boolean,
-)
-
-// -------------------------------------------------------------------- usage
-
-data class Usage(
-    val inputTokens: Long,
-    val outputTokens: Long,
-) {
-    val totalTokens: Long get() = inputTokens + outputTokens
+@JvmInline
+value class AccountId(val value: String) {
+    init { require(value.isNotBlank()) { "Account id must not be blank" } }
 }
 
-// ------------------------------------------------------------------ results
+data class ProviderIdentity(val id: ProviderId, val displayName: String, val accountId: AccountId? = null) {
+    init { require(displayName.isNotBlank()) { "Provider display name must not be blank" } }
+}
 
-data class ChatResult(
-    val content: String,
-    val usage: Usage? = null,
+@JvmInline
+value class ModelId(val value: String) {
+    init { require(value.isNotBlank()) { "Model id must not be blank" } }
+}
+
+data class ModelIdentity(val providerId: ProviderId, val modelId: ModelId, val accountId: AccountId? = null)
+
+@JvmInline
+value class ConversationId(val value: String) {
+    init { require(value.isNotBlank()) { "Conversation id must not be blank" } }
+}
+
+@JvmInline
+value class TurnId(val value: String) {
+    init { require(value.isNotBlank()) { "Turn id must not be blank" } }
+}
+
+@JvmInline
+value class RequestId(val value: String) {
+    init { require(value.isNotBlank()) { "Request id must not be blank" } }
+}
+
+@JvmInline
+value class MessageId(val value: String) {
+    init { require(value.isNotBlank()) { "Message id must not be blank" } }
+}
+
+@JvmInline
+value class ToolCallId(val value: String) {
+    init { require(value.isNotBlank()) { "Tool call id must not be blank" } }
+}
+
+/** JSON value tree used for tool arguments/results without coupling core to a JSON library. */
+sealed interface JsonValue {
+    data class ObjectValue(val fields: Map<String, JsonValue>) : JsonValue
+    data class ArrayValue(val values: List<JsonValue>) : JsonValue
+    data class StringValue(val value: String) : JsonValue
+    data class NumberValue(val value: BigDecimal) : JsonValue
+    data class BooleanValue(val value: Boolean) : JsonValue
+    data object NullValue : JsonValue
+}
+
+sealed interface MessageContent {
+    data class Text(val text: String) : MessageContent
+    /** Provider-neutral structured data (e.g. a JSON response block). */
+    data class Json(val value: JsonValue) : MessageContent
+}
+
+enum class MessageRole { SYSTEM, USER, ASSISTANT, TOOL }
+
+data class ToolCallRequest(
+    val id: ToolCallId,
+    val name: String,
+    val arguments: JsonValue.ObjectValue,
 ) {
-    companion object {
-        val NO_USAGE = ChatResult(content = "")
+    init { require(name.isNotBlank()) { "Tool name must not be blank" } }
+}
+
+enum class ToolExecutionStatus {
+    SUCCEEDED,
+    FAILED,
+    REQUIRES_APPROVAL,
+    DENIED,
+    INVALID_ARGUMENTS,
+    UNKNOWN_TOOL,
+    CANCELLED,
+}
+
+data class ToolCallResult(
+    val callId: ToolCallId,
+    val status: ToolExecutionStatus,
+    val content: List<MessageContent> = emptyList(),
+    val error: ProviderError? = null,
+)
+
+data class ConversationMessage(
+    val id: MessageId,
+    val conversationId: ConversationId,
+    val turnId: TurnId,
+    val role: MessageRole,
+    val content: List<MessageContent>,
+    val toolCalls: List<ToolCallRequest> = emptyList(),
+    val toolResult: ToolCallResult? = null,
+    val createdAtEpochMillis: Long,
+) {
+    init {
+        require(content.isNotEmpty() || toolCalls.isNotEmpty() || toolResult != null) {
+            "A conversation message must contain content or a tool interaction"
+        }
+        require((role == MessageRole.TOOL) == (toolResult != null)) {
+            "Tool result messages must use TOOL role, and only TOOL messages may carry a result"
+        }
+        require(role == MessageRole.ASSISTANT || toolCalls.isEmpty()) {
+            "Only assistant messages may request tools"
+        }
     }
 }
 
-// ------------------------------------------------------------------- errors
-
-/**
-* Typed provider errors. The conversation layer maps these into honest chat
-* replies; it never invents a benefit-of-the-doubt success.
-*/
-sealed class ProviderException(message: String, cause: Throwable? = null) :
-    Exception(message, cause) {
-
-    /** Credentials are missing, wrong, or the provider rejected them. */
-    class Auth(message: String, cause: Throwable? = null) : ProviderException(message, cause)
-
-    /** The request itself was malformed/unsupported (HTTP 400/422 from provider). */
-    class InvalidRequest(val statusCode: Int, message: String) : ProviderException(message)
-
-    /** HTTP 429, with the provider-declared retry hint in seconds when given. */
-    class RateLimited(val retryAfterSeconds: Long?, message: String) : ProviderException(message)
-
-    /** Other 4xx rejected here, or a 5xx server error from the provider. */
-    class Api(val statusCode: Int, message: String) : ProviderException(message)
-
-    /** No connection could be established / read / timed out. */
-    class Network(message: String, cause: Throwable) : ProviderException(message, cause)
-
-    /** The provider returned an unparseable response. */
-    class BadResponse(message: String, cause: Throwable? = null) : ProviderException(message, cause)
-
-    /** A capability this provider genuinely does not have was requested. */
-    class Unsupported(message: String) : ProviderException(message)
-
-    /** The provider is real but has not been configured with credentials yet. */
-    object NotConfigured : ProviderException("Provider has no credentials configured.")
+data class TokenUsage(
+    val inputTokens: Long? = null,
+    val outputTokens: Long? = null,
+    val cachedInputTokens: Long? = null,
+) {
+    init {
+        require(inputTokens == null || inputTokens >= 0)
+        require(outputTokens == null || outputTokens >= 0)
+        require(cachedInputTokens == null || cachedInputTokens >= 0)
+        require(inputTokens == null || cachedInputTokens == null || cachedInputTokens <= inputTokens)
+    }
+    val totalTokens: Long? get() = if (inputTokens != null && outputTokens != null) inputTokens + outputTokens else null
 }
+
+enum class FinishReason { STOP, TOOL_CALLS, LENGTH, CONTENT_FILTER, CANCELLED, ERROR, UNKNOWN }
+
+data class ProviderCapabilities(
+    val supportsStreaming: Boolean = false,
+    val supportsModelDiscovery: Boolean = false,
+    val supportsToolCalling: Boolean = false,
+    val supportsUsageReporting: Boolean = false,
+    val supportsDeviceLogin: Boolean = false,
+    val supportsStructuredOutput: Boolean = false,
+)
+
+data class ModelInfo(
+    val identity: ModelIdentity,
+    val contextTokens: Long? = null,
+    val supportsTools: Boolean? = null,
+    val supportsStreaming: Boolean? = null,
+) {
+    init {
+        require(contextTokens == null || contextTokens > 0)
+    }
+}
+
+enum class ProviderErrorCode {
+    NOT_CONFIGURED, AUTHENTICATION, INVALID_REQUEST, RATE_LIMITED, NETWORK,
+    TIMEOUT, SERVER, BAD_RESPONSE, UNSUPPORTED, TOOL_PROTOCOL, UNKNOWN
+}
+
+data class ProviderError(
+    val code: ProviderErrorCode,
+    val message: String,
+    val providerId: ProviderId? = null,
+    val requestId: RequestId? = null,
+    val httpStatus: Int? = null,
+    val retryAfterMillis: Long? = null,
+    val retryable: Boolean = false,
+) {
+    init { require(message.isNotBlank()); require(retryAfterMillis == null || retryAfterMillis >= 0) }
+}
+
+/** Errors are normalized at adapter boundaries; raw provider payloads must not contain secrets. */
+sealed class ProviderException(
+    val error: ProviderError,
+    cause: Throwable? = null,
+) : Exception(error.message, cause) {
+    class Auth(message: String, providerId: ProviderId? = null, cause: Throwable? = null) : ProviderException(
+        ProviderError(ProviderErrorCode.AUTHENTICATION, message, providerId), cause,
+    )
+    class InvalidRequest(val statusCode: Int, message: String, providerId: ProviderId? = null) : ProviderException(
+        ProviderError(ProviderErrorCode.INVALID_REQUEST, message, providerId, httpStatus = statusCode),
+    )
+    class RateLimited(val retryAfterSeconds: Long?, message: String, providerId: ProviderId? = null) : ProviderException(
+        ProviderError(ProviderErrorCode.RATE_LIMITED, message, providerId, retryAfterMillis = retryAfterSeconds?.times(1000), retryable = true),
+    )
+    class Api(val statusCode: Int, message: String, providerId: ProviderId? = null) : ProviderException(
+        ProviderError(if (statusCode >= 500) ProviderErrorCode.SERVER else ProviderErrorCode.UNKNOWN, message, providerId, httpStatus = statusCode, retryable = statusCode >= 500),
+    )
+    class Network(message: String, cause: Throwable? = null, providerId: ProviderId? = null) : ProviderException(
+        ProviderError(ProviderErrorCode.NETWORK, message, providerId, retryable = true), cause,
+    )
+    class Timeout(message: String, cause: Throwable? = null, providerId: ProviderId? = null) : ProviderException(
+        ProviderError(ProviderErrorCode.TIMEOUT, message, providerId, retryable = true), cause,
+    )
+    class BadResponse(message: String, cause: Throwable? = null, providerId: ProviderId? = null) : ProviderException(
+        ProviderError(ProviderErrorCode.BAD_RESPONSE, message, providerId), cause,
+    )
+    class Unsupported(message: String, providerId: ProviderId? = null) : ProviderException(
+        ProviderError(ProviderErrorCode.UNSUPPORTED, message, providerId),
+    )
+    class ToolProtocol(message: String, providerId: ProviderId? = null) : ProviderException(
+        ProviderError(ProviderErrorCode.TOOL_PROTOCOL, message, providerId),
+    )
+    object NotConfigured : ProviderException(ProviderError(ProviderErrorCode.NOT_CONFIGURED, "Provider has no credentials configured."))
+}
+
+/** Result from one model response, before runtime tool dispatch. */
+data class ProviderResponse(
+    val requestId: RequestId,
+    val message: ConversationMessage,
+    val usage: TokenUsage? = null,
+    val finishReason: FinishReason = FinishReason.UNKNOWN,
+)
+

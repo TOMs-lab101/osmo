@@ -1,9 +1,9 @@
 package ai.anibus.provider
 
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -33,24 +33,30 @@ data class HttpResponse(
     val headers: Map<String, String>,
     val openBody: () -> InputStream,
 ) {
-    /** Convenience for non-streaming reads; closes the stream. */
+    /**
+     * Convenience for non-streaming reads; closes the stream.
+     *
+     * Counts RAW BYTES, not decoded chars: the same limit semantics as the
+     * provider-side budget. A multibyte UTF-8 body of N chars can be up to
+     * 4N bytes, so char counting would silently over-read past [maxBytes].
+     */
     fun readBodyText(maxBytes: Long = 8L * 1024 * 1024): String =
         openBody().use { input ->
-            val reader = InputStreamReader(input, Charsets.UTF_8)
-            val buf = StringBuilder()
-            val chunk = CharArray(8192)
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
             var total = 0L
             while (true) {
-                val n = reader.read(chunk)
+                val n = input.read(buf)
                 if (n <= 0) break
                 total += n
                 if (total > maxBytes) {
                     throw ProviderException.BadResponse("Response body exceeds $maxBytes bytes.")
                 }
-                buf.append(chunk, 0, n)
+                out.write(buf, 0, n)
             }
-            buf.toString()
+            String(out.toByteArray(), Charsets.UTF_8)
         }
+
 }
 
 interface HttpTransport {
@@ -66,40 +72,65 @@ interface HttpTransport {
 class HttpUrlTransport : HttpTransport {
 
     override suspend fun execute(request: HttpRequest): HttpResponse {
-        lateinit var connection: HttpURLConnection
+        var connection: HttpURLConnection? = null
+        // The UTF-8 body is computed once: its size is the declared
+        // Content-Length AND the payload actually written below.
+        val bodyBytes = request.body?.toByteArray(Charsets.UTF_8)
         try {
-            connection = (URL(request.url).openConnection() as HttpURLConnection).apply {
+            val conn = (URL(request.url).openConnection() as HttpURLConnection).apply {
                 requestMethod = request.method
                 connectTimeout = request.connectTimeoutMs
                 readTimeout = request.readTimeoutMs
                 request.headers.forEach { (k, v) -> setRequestProperty(k, v) }
-                request.body?.let {
+                bodyBytes?.let {
                     doOutput = true
-                    setFixedLengthStreamingMode(it.toByteArray(Charsets.UTF_8).size)
+                    setFixedLengthStreamingMode(it.size)
                 }
                 setRequestProperty("Connection", "close")
                 setRequestProperty("Accept-Encoding", "identity")
             }
+            connection = conn
 
-            val code = connection.responseCode
+            // Actually transmit the declared body and close the output stream
+            // before reading the response. (Previously the body was measured
+            // but never written, leaving the provider waiting for its bytes.)
+            if (bodyBytes != null) {
+                conn.outputStream.use { it.write(bodyBytes) }
+            }
+
+            val code = conn.responseCode
             if (code !in 200..299) {
                 // The full error taxonomy maps exactly HERE (once). Adapters
                 // never re-inspect status codes; they only enrich messages.
-                val retryAfter = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
-                val body: String? = try { connection.errorStream?.let { readCapped(it, ERROR_SNIPPET_BYTES) } } catch (_: IOException) { null }
+                val retryAfter = conn.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
+                val body: String? = try { conn.errorStream?.let { readCapped(it, ERROR_SNIPPET_BYTES) } } catch (_: IOException) { null }
                 throw mapFailure(code, retryAfter, body)
             }
-            val headers = connection.headerFields.orEmpty().entries
-                .associate { (k, v) -> k.lowercase() to v.joinToString(", ") }
+            // headerFields keys the status line under a *null* key — drop it and
+            // lowercase the real header names.
+            val headers = conn.headerFields.orEmpty().entries
+                .mapNotNull { (k, v) -> k?.let { it.lowercase() to v.joinToString(", ") } }
+                .toMap()
             // We hand out a live stream over the socket, so we must NOT
             // disconnect() here — that would close the socket under a reader.
             // Consumers close the stream explicitly; Connection: close prevents pooling.
-            return HttpResponse(code, headers) { connection.inputStream }
+            return HttpResponse(code, headers) { conn.inputStream }
         } catch (e: IOException) {
+            // Error paths own the socket until released; disconnect so a
+            // timed-out or failed request cannot leak a live connection.
+            connection?.disconnect()
             throw ProviderException.Network(
                 "Network request failed: ${e.message ?: e.javaClass.simpleName}",
                 e,
             )
+        } catch (e: ProviderException) {
+            // Mapped non-2xx failures too: the success path deliberately
+            // keeps the connection (live body stream), failure paths do not.
+            connection?.disconnect()
+            throw e
+        } finally {
+            // Request-byte key material lives only as long as this call.
+            bodyBytes?.fill(0)
         }
     }
 

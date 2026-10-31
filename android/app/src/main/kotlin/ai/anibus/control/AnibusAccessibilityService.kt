@@ -81,6 +81,11 @@ class AnibusAccessibilityService : AccessibilityService(), ScreenSession {
             className = node.className?.toString(),
             packageName = node.packageName?.toString(),
             bounds = IntBounds(bounds.left, bounds.top, bounds.right, bounds.bottom),
+            enabled = node.isEnabled,
+            selected = node.isSelected,
+            focused = node.isFocused,
+            editable = node.isEditable,
+            password = node.isPassword,
             children = children,
         )
     }
@@ -176,22 +181,18 @@ class AnibusAccessibilityService : AccessibilityService(), ScreenSession {
         return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
-    /** Depth-first search for a focused editable node, falling back to any editable node. */
+    /**
+     * Depth-first search for a FOCUSED editable node. There is deliberately
+     * NO broader fallback: keystrokes must never be sent to an arbitrary
+     * editable field — text entry always targets whichever field the OS
+     * focus model has actually focused, verified against the re-sampled
+     * tree before dispatch.
+     */
     private fun findEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         if (node.isEditable && node.isFocused) return node
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             findEditable(child)?.let { return it }
-        }
-        if (node.isEditable) return node
-        return findAnyEditable(node)
-    }
-
-    private fun findAnyEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        if (node.isEditable) return node
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            findAnyEditable(child)?.let { return it }
         }
         return null
     }

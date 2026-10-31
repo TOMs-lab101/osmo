@@ -115,6 +115,11 @@ object TestTrees {
         className: String? = null,
         packageName: String? = null,
         bounds: IntBounds = IntBounds(0, 0, 100, 100),
+        enabled: Boolean = true,
+        selected: Boolean = false,
+        focused: Boolean = false,
+        editable: Boolean = false,
+        password: Boolean = false,
         children: List<UiNode> = emptyList(),
     ): UiNode = UiNode(
         text = text,
@@ -123,6 +128,11 @@ object TestTrees {
         className = className,
         packageName = packageName,
         bounds = bounds,
+        enabled = enabled,
+        selected = selected,
+        focused = focused,
+        editable = editable,
+        password = password,
         children = children,
     )
 

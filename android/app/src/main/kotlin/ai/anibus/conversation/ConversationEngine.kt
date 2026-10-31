@@ -63,6 +63,79 @@ class ConversationEngine(
         return message
     }
 
+    // ------------------------------------------------------------------
+    // Streaming assistant drafts. [turnKey] is the user message id of the
+    // AI turn, so one turn owns exactly one live draft.
+    // ------------------------------------------------------------------
+
+    /** turnKey -> id of the live AGENT draft message. */
+    private val streamingDrafts = mutableMapOf<Long, Long>()
+
+    /** Creates (or re-enters) the empty live AGENT draft for the turn. */
+    @Synchronized
+    fun startStreamingAgent(turnKey: Long): Message {
+        streamingDrafts[turnKey]?.let { existingId ->
+            return _messages.first { it.id == existingId }
+        }
+        val draft = Message(
+            id = nextId++,
+            role = MessageRole.AGENT,
+            text = "",
+            at = clock(),
+        )
+        _messages += draft
+        streamingDrafts[turnKey] = draft.id
+        return draft
+    }
+
+    /** Appends a streamed delta to the live draft. Null when no draft is active. */
+    @Synchronized
+    fun updateStreamingAgent(turnKey: Long, delta: String): Message? {
+        if (delta.isEmpty()) return null
+        val draftId = streamingDrafts[turnKey] ?: return null
+        return replaceById(draftId) { it.copy(text = it.text + delta) }
+    }
+
+    /**
+     * Concludes the draft with the authoritative final text. An empty final
+     * text keeps the streamed partial; if nothing was streamed either, the
+     * empty draft bubble is removed. Null when no draft is active.
+     */
+    @Synchronized
+    fun finalizeStreamingAgent(turnKey: Long, finalText: String?): Message? {
+        val draftId = streamingDrafts.remove(turnKey) ?: return null
+        val current = _messages.firstOrNull { it.id == draftId }
+        val streamed = current?.text ?: ""
+        val final = finalText?.trim()?.takeIf { it.isNotEmpty() } ?: streamed.trim()
+        if (final.isEmpty()) {
+            _messages.removeAll { it.id == draftId }
+            return current
+        }
+        return replaceById(draftId) { it.copy(text = final) }
+    }
+
+    /**
+     * Idempotently aborts the live draft: partial output is kept, a draft
+     * that never received anything is removed. Null when nothing changed.
+     */
+    @Synchronized
+    fun abortStreamingAgent(turnKey: Long): Message? {
+        val draftId = streamingDrafts.remove(turnKey) ?: return null
+        val current = _messages.firstOrNull { it.id == draftId } ?: return null
+        if (current.text.isBlank()) {
+            _messages.removeAll { it.id == draftId }
+        }
+        return current
+    }
+
+    private fun replaceById(id: Long, transform: (Message) -> Message): Message? {
+        val index = _messages.indexOfFirst { it.id == id }
+        if (index < 0) return null
+        val updated = transform(_messages[index])
+        _messages[index] = updated
+        return updated
+    }
+
     companion object {
         const val NO_PROVIDER_NOTICE =
             "Anibus is awake, but no AI provider is connected yet — " +

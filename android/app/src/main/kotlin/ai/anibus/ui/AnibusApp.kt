@@ -1,12 +1,20 @@
 package ai.anibus.ui
 
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
+import ai.anibus.conversation.ConversationViewModel
+import ai.anibus.data.Message
+import ai.anibus.data.MessageRole
+import ai.anibus.ui.spirit.AnibusSpirit
+import ai.anibus.ui.theme.AnibusTheme
+import ai.anibus.ui.theme.OutlineDim
+import ai.anibus.ui.theme.SpiritTeal
+import ai.anibus.ui.theme.SurfaceGlass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,7 +31,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.Icon
@@ -31,51 +44,45 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import ai.anibus.conversation.ConversationViewModel
-import ai.anibus.ui.spirit.AnibusSpirit
-import ai.anibus.ui.theme.AnibusTheme
-import ai.anibus.ui.theme.OutlineDim
-import ai.anibus.ui.theme.SpiritTeal
 
-/**
- * Phase 1 screen: the Anibus presence, the conversation transcript, and the
- * input bar. Everything downstream (providers, audio, memory) hangs off the
- * ViewModel — never off the UI, and never with fake behavior.
- */
 @Composable
 fun AnibusApp(viewModel: ConversationViewModel = viewModel()) {
-    AnibusTheme {
-        AnibusScreen(viewModel)
-    }
+    AnibusTheme { AnibusScreen(viewModel) }
 }
 
 @Composable
-private fun AnibusScreen(viewModel: ConversationViewModel = viewModel()) {
+private fun AnibusScreen(viewModel: ConversationViewModel) {
     val state = viewModel.uiState
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF090D12), MaterialTheme.colorScheme.background, Color(0xFF080B0F)),
+                ),
+            )
             .statusBarsPadding()
             .imePadding(),
     ) {
-        PresenceHeader(
-            hasMessages = state.messages.isNotEmpty(),
-            showQuietHint = state.messages.isEmpty(),
-        )
+        ConversationHeader()
         ConversationArea(state.messages, Modifier.weight(1f))
         InputBar(
             draft = state.draft,
@@ -87,151 +94,206 @@ private fun AnibusScreen(viewModel: ConversationViewModel = viewModel()) {
 }
 
 @Composable
-private fun PresenceHeader(
-    hasMessages: Boolean,
-    showQuietHint: Boolean,
-) {
-    val headerHeight by animateDpAsState(
-        targetValue = if (hasMessages) 88.dp else 190.dp,
-        animationSpec = tween(durationMillis = 350),
-        label = "headerHeight",
-    )
-    val spiritWidth by animateDpAsState(
-        targetValue = if (hasMessages) 70.dp else 145.dp,
-        animationSpec = tween(durationMillis = 350),
-        label = "spiritWidth",
-    )
-    val spiritHeight by animateDpAsState(
-        targetValue = if (hasMessages) 88.dp else 180.dp,
-        animationSpec = tween(durationMillis = 350),
-        label = "spiritHeight",
-    )
-
-    Box(
+private fun ConversationHeader() {
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(headerHeight),
-        contentAlignment = Alignment.BottomCenter,
+            .heightIn(min = 64.dp)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The spirit stands to the middle, slightly left of center; the name
-        // and hint sit beside it like a still companion in the dark.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(headerHeight),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            AnibusSpirit(
-                modifier = Modifier
-                    .padding(start = 12.dp)
-                    .size(width = spiritWidth, height = spiritHeight),
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = "ANIBUS",
+                color = MaterialTheme.colorScheme.onBackground,
+                fontSize = 15.sp,
+                letterSpacing = 3.2.sp,
+                fontWeight = FontWeight.SemiBold,
             )
-            Spacer(Modifier.width(16.dp))
-            Column(
-                modifier = Modifier.padding(bottom = if (hasMessages) 16.dp else 34.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(
-                    text = "ANIBUS",
-                    color = SpiritTeal.copy(alpha = 0.92f),
-                    fontSize = if (hasMessages) 16.sp else 19.sp,
-                    letterSpacing = 4.sp,
-                    fontWeight = FontWeight.SemiBold,
+            Text(
+                text = "PHONE ASSISTANT",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 9.sp,
+                letterSpacing = 1.8.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConversationArea(messages: List<Message>, modifier: Modifier = Modifier) {
+    if (messages.isEmpty()) {
+        EmptyConversation(modifier)
+        return
+    }
+
+    val listState = rememberLazyListState()
+    val lastMessage = messages.lastOrNull()
+    LaunchedEffect(lastMessage?.id, lastMessage?.text) {
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+        // Follow new/streaming content only when the reader is already near the end.
+        if (lastVisible >= messages.lastIndex - 1 || lastVisible < 0) {
+            listState.scrollToItem(messages.lastIndex, Int.MAX_VALUE)
+        }
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        state = listState,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 20.dp),
+    ) {
+        items(messages, key = { it.id }, contentType = { it.role }) { message ->
+            MessageRow(message)
+        }
+    }
+}
+
+@Composable
+private fun EmptyConversation(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        AnibusSpirit(modifier = Modifier.size(width = 76.dp, height = 94.dp), animated = false)
+        Spacer(Modifier.height(18.dp))
+        Text(
+            text = "A little space to think.",
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Send a message or try a supported phone command.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+        )
+    }
+}
+
+@Composable
+private fun MessageRow(message: Message) {
+    when (message.role) {
+        MessageRole.USER -> MessageBubble(message, isUser = true)
+        MessageRole.AGENT -> MessageBubble(message, isUser = false)
+        MessageRole.SYSTEM -> SystemNotice(message)
+    }
+}
+
+@Composable
+private fun MessageBubble(message: Message, isUser: Boolean) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val maxBubbleWidth = if (maxWidth > 600.dp) 560.dp else maxWidth * 0.9f
+        val shape = if (isUser) {
+            RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
+        } else {
+            RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+        }
+        Column(
+            modifier = Modifier
+                .align(if (isUser) Alignment.CenterEnd else Alignment.CenterStart)
+                .widthIn(max = maxBubbleWidth)
+                .clip(shape)
+                .background(if (isUser) Color(0xFF18322F) else SurfaceGlass.copy(alpha = 0.92f))
+                .border(1.dp, if (isUser) SpiritTeal.copy(alpha = 0.16f) else OutlineDim.copy(alpha = 0.72f), shape)
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+        ) {
+            Text(
+                text = if (isUser) "YOU" else "ANIBUS",
+                color = if (isUser) SpiritTeal.copy(alpha = 0.92f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 9.sp,
+                letterSpacing = 1.7.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(7.dp))
+            SelectionContainer { MessageBody(message.text) }
+        }
+    }
+}
+
+@Composable
+private fun SystemNotice(message: Message) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF111920))
+            .border(1.dp, SpiritTeal.copy(alpha = 0.20f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(SpiritTeal.copy(alpha = 0.8f)),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(
+                text = "NOTICE",
+                color = SpiritTeal.copy(alpha = 0.88f),
+                fontSize = 9.sp,
+                letterSpacing = 1.7.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(5.dp))
+            SelectionContainer { MessageBody(message.text) }
+        }
+    }
+}
+
+@Composable
+private fun MessageBody(text: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        messageSegments(text).forEach { segment ->
+            when (segment) {
+                is MessageSegment.Text -> Text(
+                    text = inlineCodeAnnotatedString(segment.text),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 15.sp,
+                    lineHeight = 23.sp,
                 )
-                if (showQuietHint) {
-                    Text(
-                        text = "listening. waiting for first contact.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        letterSpacing = 1.sp,
-                    )
-                }
+                is MessageSegment.Code -> CodeBlock(segment)
             }
         }
     }
 }
 
 @Composable
-private fun ConversationArea(
-    messages: List<ai.anibus.data.Message>,
-    modifier: Modifier = Modifier,
-) {
-    val listState = rememberLazyListState()
-    // Keep the latest turn visible like a live transcript.
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
-        }
-    }
-    LazyColumn(
-        modifier = modifier
+private fun CodeBlock(block: MessageSegment.Code) {
+    Column(
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        state = listState,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        reverseLayout = false,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp),
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF0A1015))
+            .border(1.dp, OutlineDim.copy(alpha = 0.68f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        items(messages, key = { it.id }) { message ->
-            MessageBubble(message)
-        }
-    }
-}
-
-@Composable
-private fun MessageBubble(message: ai.anibus.data.Message) {
-    val isUser = message.role == ai.anibus.data.MessageRole.USER
-    val isSystem = message.role == ai.anibus.data.MessageRole.SYSTEM
-
-    val bubbleShape = when {
-        isUser -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp)
-        isSystem -> RoundedCornerShape(12.dp)
-        else -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 16.dp)
-    }
-
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .align(if (isUser) Alignment.CenterEnd else Alignment.CenterStart)
-                .widthIn(min = 44.dp, max = 310.dp)
-                .clip(bubbleShape)
-                .background(
-                    when {
-                        isUser -> MaterialTheme.colorScheme.surfaceVariant
-                        isSystem -> MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
-                        else -> MaterialTheme.colorScheme.surface
-                    },
-                )
-                .border(
-                    width = 1.dp,
-                    color = when {
-                        isUser -> OutlineDim.copy(alpha = 0.8f)
-                        isSystem -> SpiritTeal.copy(alpha = 0.3f)
-                        else -> OutlineDim.copy(alpha = 0.6f)
-                    },
-                    shape = bubbleShape,
-                )
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-        ) {
+        if (block.language.isNotEmpty()) {
             Text(
-                text = when (message.role) {
-                    ai.anibus.data.MessageRole.USER -> "you"
-                    ai.anibus.data.MessageRole.AGENT -> "anibus"
-                    ai.anibus.data.MessageRole.SYSTEM -> "system"
-                },
-                color = if (isSystem) SpiritTeal.copy(alpha = 0.75f) else SpiritTeal.copy(alpha = 0.9f),
-                fontSize = 10.sp,
-                letterSpacing = 2.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            Spacer(Modifier.padding(vertical = 1.dp))
-            Text(
-                text = message.text,
-                color = if (isSystem) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                fontSize = 15.sp,
-                lineHeight = 21.sp,
+                text = block.language.uppercase(),
+                color = SpiritTeal.copy(alpha = 0.78f),
+                fontSize = 9.sp,
+                letterSpacing = 1.2.sp,
+                fontWeight = FontWeight.SemiBold,
             )
         }
+        Text(
+            text = block.code,
+            color = Color(0xFFD1E4E1),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+        )
     }
 }
 
@@ -242,61 +304,68 @@ private fun InputBar(
     onSend: () -> Unit,
 ) {
     val canSend = draft.isNotBlank()
-    val barShape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(25.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
-            .clip(barShape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
-            .border(
-                width = 1.dp,
-                color = OutlineDim.copy(alpha = 0.7f),
-                shape = barShape,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .clip(shape)
+            .background(Color(0xFF131B22).copy(alpha = 0.98f))
+            .border(1.dp, OutlineDim, shape)
+            .padding(start = 14.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.Bottom,
     ) {
-        TextField(
+        BasicTextField(
             value = draft,
             onValueChange = onDraftChange,
-            modifier = Modifier.weight(1f),
-            placeholder = {
-                Text(
-                    text = "speak to anibus…",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                    fontSize = 15.sp,
-                )
-            },
-            singleLine = false,
-            maxLines = 4,
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = Color.Transparent,
-                unfocusedContainerColor = Color.Transparent,
-                disabledContainerColor = Color.Transparent,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                cursorColor = SpiritTeal,
-                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp, max = 160.dp)
+                .padding(vertical = 13.dp),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 15.sp,
+                lineHeight = 21.sp,
             ),
+            cursorBrush = SolidColor(SpiritTeal),
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                imeAction = ImeAction.Send,
+            ),
+            keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
+            maxLines = 4,
+            decorationBox = { innerTextField ->
+                Box {
+                    if (draft.isEmpty()) {
+                        Text(
+                            text = "Message Anibus",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
+                            fontSize = 15.sp,
+                        )
+                    }
+                    innerTextField()
+                }
+            },
         )
-        // Send is honest: enabled only with something to send; no fake "mic"
-        // affordance yet because audio capture doesn't exist this phase.
+        MicrophoneButton(state = MicrophoneUiState.UNAVAILABLE, onClick = null)
         IconButton(
             onClick = onSend,
             enabled = canSend,
             modifier = Modifier
-                .padding(end = 4.dp)
-                .size(48.dp),
+                .padding(start = 2.dp)
+                .size(48.dp)
+                .clip(CircleShape),
             colors = IconButtonDefaults.iconButtonColors(
-                contentColor = SpiritTeal,
-                disabledContentColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                containerColor = SpiritTeal,
+                contentColor = Color(0xFF07110F),
+                disabledContainerColor = Color(0xFF263331),
+                disabledContentColor = Color(0xFF71817F),
             ),
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.Send,
                 contentDescription = "Send message",
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(19.dp),
             )
         }
     }

@@ -383,4 +383,30 @@ class ControlCoordinatorTest {
         assertEquals(emptyList<String>(), turn.agentMessages)
         assertTrue(session.taps.isEmpty())
     }
+
+    @Test
+    fun `an expired approval cannot be resurrected by rewinding the clock`() {
+        // A monotonic clock must never go backwards in production; this
+        // test simulates a non-monotonic (system) clock to prove that even
+        // such a regression cannot bring an expired approval back to life.
+        var now = 0L
+        val session = displaySession()
+        val coordinator = coordinator(session) { now }
+        coordinator.handleUserText("tap display")
+
+        // One millisecond past the TTL the approval expires.
+        now = ControlCoordinator.DEFAULT_APPROVAL_TTL_MS + 1
+        val late = coordinator.handleUserText("approve")
+        assertTrue(late.isPhoneCommand)
+        assertTrue(late.agentMessages.single().contains("Too much time passed"))
+        assertTrue(session.taps.isEmpty())
+
+        // The rejection consumed the pending run. Rewinding the clock can
+        // neither bring the run back nor replay the approval.
+        now = 0L
+        val replay = coordinator.handleUserText("approve")
+        assertFalse(replay.isPhoneCommand)
+        assertEquals(emptyList<String>(), replay.agentMessages)
+        assertTrue(session.taps.isEmpty())
+    }
 }

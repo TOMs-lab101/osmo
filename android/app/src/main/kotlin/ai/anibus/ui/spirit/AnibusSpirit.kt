@@ -29,35 +29,47 @@ import ai.anibus.ui.theme.SpiritTeal
  * breathe and sway without any image asset.
  */
 @Composable
-fun AnibusSpirit(modifier: Modifier = Modifier) {
-    val breath = rememberInfiniteTransition(label = "breath")
-    val breathe by breath.animateFloat(
-        label = "breathe",
-        initialValue = 0.98f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3400, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-    )
-    val swayT by breath.animateFloat(
-        label = "sway",
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-    )
-    val glow by breath.animateFloat(
-        label = "glow",
-        initialValue = 0.55f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2600, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-    )
+fun AnibusSpirit(modifier: Modifier = Modifier, animated: Boolean = false) {
+    val breathe: Float
+    val swayT: Float
+    val glow: Float
+    if (animated) {
+        val breath = rememberInfiniteTransition(label = "breath")
+        val animatedBreath by breath.animateFloat(
+            label = "breathe",
+            initialValue = 0.98f,
+            targetValue = 1.06f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3400, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+        )
+        val animatedSway by breath.animateFloat(
+            label = "sway",
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 5400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+        )
+        val animatedGlow by breath.animateFloat(
+            label = "glow",
+            initialValue = 0.55f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2600, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+        )
+        breathe = animatedBreath
+        swayT = animatedSway
+        glow = animatedGlow
+    } else {
+        breathe = 1f
+        swayT = 0f
+        glow = 0.72f
+    }
 
     Canvas(modifier = modifier) {
         val w = size.width

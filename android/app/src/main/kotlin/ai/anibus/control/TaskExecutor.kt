@@ -245,12 +245,14 @@ class TaskExecutor(
             )
         }
 
-        // P0: verify there actually IS an editable text field on screen BEFORE
-        // dispatching. Without this check a dispatch failure ("ok" == false)
-        // was ambiguous — it could mean "no field is focused" or "the events
-        // did not land" — and the honest answer is different in each case.
-        // Presence of an EditText node is positive evidence of a text target;
-        // its absence fails closed.
+        // P0: verify there actually IS a focused editable text-field node on
+        // screen BEFORE dispatching. Without this check a dispatch failure
+        // ("ok" == false) was ambiguous — it could mean "no field is focused"
+        // or "the events did not land" — and the honest answer is different
+        // in each case. A focused editable node is positive evidence of a
+        // text target; a merely editable, unfocused one is not, and neither
+        // counts: we never send keystrokes to an arbitrary field. Absence
+        // of a focused editable target fails closed.
         if (!hasEditableField(nowTree)) {
             return Outcome.Failed(
                 "There is no focused text input field visible on this screen, so I did not type anything.",
@@ -273,13 +275,21 @@ class TaskExecutor(
     /** Fully-qualified class names that behave as editable text targets. */
     private val EDITABLE_FIELD_CLASS = "android.widget.EditText"
 
-    /** True when [root]'s tree contains an editable text field node. */
+    /**
+     * True when [root]'s tree contains a FOCUSED editable text-field node.
+     *
+     * This is positive evidence of a real text target: arrow keys and taps
+     * move OS focus, and only the focused field receives typed input. A
+     * merely editable-but-unfocused field does NOT count — dispatching
+     * keystrokes into it would mean guessing which field wins the focus,
+     * so the absence of a focused editable target fails closed.
+     */
     private fun hasEditableField(root: UiNode?): Boolean {
         if (root == null) return false
         var found = false
         fun visit(n: UiNode) {
             if (found) return
-            if (n.className == EDITABLE_FIELD_CLASS) {
+            if (n.focused && (n.editable || n.className == EDITABLE_FIELD_CLASS)) {
                 found = true
                 return
             }
@@ -414,9 +424,13 @@ class TaskExecutor(
  *
  * Per-node data is wrapped in explicit `[...]` brackets, so sibling boundary
  * ambiguities ("AB"+"C" concatenating identically to "A"+"BC") can never
- * collide — every node's contribution is unambiguously delimited. A non-null
- * per-node [packageName][UiNode.packageName] is also folded in, so a node
- * re-parented from another window cannot hide inside an unchanged signature.
+ * collide — every node's contribution is unambiguously delimited. Beyond
+ * package/text/description/bounds, every per-node state flag is folded in:
+ * class name plus clickable/enabled/selected/focused/editable/password as
+ * a fixed-order uppercase/lowercase-letter run (uppercase = true, lowercase
+ * = false, e.g. "#CefSEP" with fixed C,E,S,F,T,P order). That way a node's
+ * visual identity can never change — e.g. losing focus or becoming visible
+ * — without the signature changing too.
  */
 object TreeSignature {
     fun zero(): String = "|empty|"
@@ -428,8 +442,17 @@ object TreeSignature {
             sb.append('[')
             n.packageName?.let { sb.append(it).append('/') }
             sb.append(n.text ?: "")
-            sb.append('~').append(n.contentDescription ?: "")
-            sb.append('#').append(n.clickable)
+            // Two fixed separators so an empty text or an empty content
+            // description cannot shift the field boundaries of the encoding.
+            sb.append('~').append('~').append(n.contentDescription ?: "")
+            sb.append('#').append(n.className ?: "")
+            sb.append('&')
+                .append(if (n.clickable) 'C' else 'c')
+                .append(if (n.enabled) 'E' else 'e')
+                .append(if (n.selected) 'S' else 's')
+                .append(if (n.focused) 'F' else 'f')
+                .append(if (n.editable) 'T' else 't')
+                .append(if (n.password) 'P' else 'p')
             sb.append('(').append(n.bounds).append(')')
             n.children.forEach(::visit)
             sb.append(']')

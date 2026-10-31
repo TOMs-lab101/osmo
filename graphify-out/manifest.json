@@ -1,8 +1,8 @@
 {
   "android/app/build.gradle.kts": {
-    "mtime": 1793358094.4050522,
-    "seen": 1793359100.7948115,
-    "ast_hash": "1791779f79508c6561620b93176ec56b",
+    "mtime": 1793384557.289398,
+    "seen": 1793384692.4236917,
+    "ast_hash": "8a0dadf1daecfa424e31cc5d23b7e6f4",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/ai/anibus/MainActivity.kt": {
@@ -138,9 +138,9 @@
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/ai/anibus/control/ControlCoordinator.kt": {
-    "mtime": 1793360879.9669824,
-    "seen": 1793361791.0062377,
-    "ast_hash": "9bd18bb922f4a7df6b2095ddbf07bc3e",
+    "mtime": 1793376374.0028825,
+    "seen": 1793377000.51267,
+    "ast_hash": "5d5de983f56381f18fab5f2c14b31ac8",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/ai/anibus/control/NodeFinder.kt": {
@@ -156,9 +156,9 @@
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/ai/anibus/control/TaskExecutor.kt": {
-    "mtime": 1793361938.4598694,
-    "seen": 1793362755.144652,
-    "ast_hash": "6ecd9badfa896d2154ecb7f0ba1f2553",
+    "mtime": 1793376457.7016656,
+    "seen": 1793377000.5126872,
+    "ast_hash": "ca862ea84d30135ab8ad0c83838dfd06",
     "semantic_hash": ""
   },
   "android/app/src/main/kotlin/ai/anibus/control/UiNode.kt": {
@@ -180,9 +180,9 @@
     "semantic_hash": ""
   },
   "android/app/src/test/kotlin/ai/anibus/control/FakeScreenSession.kt": {
-    "mtime": 1793361972.6560678,
-    "seen": 1793362755.1446912,
-    "ast_hash": "c752e7757c4533f6768272963dc42058",
+    "mtime": 1793376812.6140575,
+    "seen": 1793377000.5127437,
+    "ast_hash": "8663acd012703a9a836799ce61e4108c",
     "semantic_hash": ""
   },
   "android/app/src/test/kotlin/ai/anibus/control/NodeFinderTest.kt": {
@@ -192,9 +192,93 @@
     "semantic_hash": ""
   },
   "android/app/src/test/kotlin/ai/anibus/control/TaskExecutorTest.kt": {
-    "mtime": 1793362121.775052,
-    "seen": 1793362755.1446965,
-    "ast_hash": "d830193518121bf1d468e741405a4481",
+    "mtime": 1793376945.6904466,
+    "seen": 1793377000.512751,
+    "ast_hash": "9b0d95c79d8c005a408edb4bef4462f9",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/ai/anibus/control/SensitiveScreenGuard.kt": {
+    "mtime": 1793376466.8845341,
+    "seen": 1793377000.5126827,
+    "ast_hash": "7715daaa14d5be104de45703dfacdefd",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/ai/anibus/provider/Core.kt": {
+    "mtime": 1793384537.4095364,
+    "seen": 1793384692.4237409,
+    "ast_hash": "e96f20e8b23f1a301961fb0b198ccf56",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/ai/anibus/provider/CredentialStore.kt": {
+    "mtime": 1793362960.1981716,
+    "seen": 1793377000.5127065,
+    "ast_hash": "f92e05e2f9e984377bef1c6ce9640da5",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/ai/anibus/provider/HttpTransport.kt": {
+    "mtime": 1793384100.4922762,
+    "seen": 1793384692.423746,
+    "ast_hash": "9b3a44c18e41b84e508d091b91947da8",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/ai/anibus/provider/LlmProvider.kt": {
+    "mtime": 1793384207.2734034,
+    "seen": 1793384692.4237506,
+    "ast_hash": "4d844e0c75b3bf5c13d4233e06b84fbd",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/ai/anibus/provider/SecretKeystoreStore.kt": {
+    "mtime": 1793384277.538416,
+    "seen": 1793384692.4237547,
+    "ast_hash": "6e133dd3340e684ec0f6ccb099b66435",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/kotlin/ai/anibus/control/ControlCoordinatorTest.kt": {
+    "mtime": 1793376860.6217191,
+    "seen": 1793377000.5127404,
+    "ast_hash": "c8506229fd8e382bb5f530a27d7e957c",
+    "semantic_hash": ""
+  },
+  "AI Architecture Deliverable - Cactus & Complete AI Runtime.md": {
+    "mtime": 1793375522.7138186,
+    "seen": 1793377000.512771,
+    "ast_hash": "f34c6076d02861a3bfc71584f43c414c",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/ai/anibus/conversation/AiRuntime.kt": {
+    "mtime": 1793384550.4582655,
+    "seen": 1793384692.4237301,
+    "ast_hash": "10584ada286e3f7e5a556edcb2a4b652",
+    "semantic_hash": ""
+  },
+  "android/app/src/main/kotlin/ai/anibus/provider/Tools.kt": {
+    "mtime": 1793384502.6824708,
+    "seen": 1793384692.423757,
+    "ast_hash": "930ee134f15d61fb3d0b60b1d5517e9b",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/kotlin/ai/anibus/conversation/AiRuntimeTest.kt": {
+    "mtime": 1793384571.4802167,
+    "seen": 1793384692.4237847,
+    "ast_hash": "954e66a390c17478e8a70ba0215eb98d",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/kotlin/ai/anibus/provider/FakeHttpServer.kt": {
+    "mtime": 1793383971.5960531,
+    "seen": 1793384692.4237874,
+    "ast_hash": "22db5607488f8b285c33c78a7e271d38",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/kotlin/ai/anibus/provider/HttpTransportTest.kt": {
+    "mtime": 1793384232.7135012,
+    "seen": 1793384692.4237888,
+    "ast_hash": "42dd7ec4a9e693ac7b69e4b78d961d9d",
+    "semantic_hash": ""
+  },
+  "android/app/src/test/kotlin/ai/anibus/provider/Utf8SecretCodecTest.kt": {
+    "mtime": 1793384082.2506437,
+    "seen": 1793384692.4237907,
+    "ast_hash": "aef7b4d47daa6fd050689c1ac6550659",
     "semantic_hash": ""
   }
 }

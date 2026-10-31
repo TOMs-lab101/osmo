@@ -2,85 +2,54 @@ package ai.anibus.provider
 
 import kotlinx.coroutines.flow.Flow
 
-/**
- * The provider-independent contract the conversation engine talks to.
- * Implementations are the per-provider adapters (P1b/P1c); NOTHING in this
- * file is provider-specific.
- *
- * Contract rules:
- *  - Credentials are fetched from a [CredentialStore] by the adapter itself.
- *    If credentials are absent, every call throws [ProviderException.NotConfigured]
- *    — an adapter must NEVER pretend a request went out.
- *  - Streaming capability gates [stream]: when [ProviderCapabilities.supportsStreaming]
- *    is false the implementation must throw [ProviderException.Unsupported],
- *    not silently degrade to a fake stream.
- *  - Every method may throw any [ProviderException] subtype; the conversation
- *    layer converts those into honest user-visible messages.
- */
-interface LlmProvider {
-
-    /** Stable provider identifier, e.g. "openai", "anthropic", "gemini". */
-    val id: String
-
-    /** Static capability facts; adapters may only be MORE modest, never more capable. */
-    val capabilities: ProviderCapabilities
-
-    /**
-     * One-shot completion for the given conversation. The full result
-     * (content + provider-reported usage when the provider reports it) is
-     * returned after the provider answers.
-     */
-    suspend fun complete(
-        messages: List<ChatMessage>,
-        options: ChatOptions = ChatOptions(),
-    ): ChatResult
-
-    /**
-     * Incremental completion, only when [ProviderCapabilities.supportsStreaming]
-     * is true. Events arrive in order: zero or more [StreamEvent.ContentDelta],
-     * optionally [StreamEvent.UsageReported], always exactly one
-     * [StreamEvent.Completed] at the end unless an exception is thrown.
-     */
-    fun stream(
-        messages: List<ChatMessage>,
-        options: ChatOptions = ChatOptions(),
-    ): Flow<StreamEvent>
-
-    /**
-     * Query the provider for the models it offers, only when
-     * [ProviderCapabilities.supportsModelDiscovery] is true. Adapters must
-     * throw [ProviderException.Unsupported] otherwise — a hardcoded list that
-     * the provider did not confirm is never returned from here.
-     */
-    suspend fun listModels(): List<ModelInfo>
-}
-
-/**
- * Per-request options. Absent values are simply omitted from the request
- * body; adapters must not invent defaults the provider did not ask for.
- */
 data class ChatOptions(
-    /** Model identifier as the provider names it, or "auto" for provider default. */
-    val model: String = DEFAULT_MODEL,
+    val model: ModelIdentity,
     val temperature: Float? = null,
     val maxOutputTokens: Int? = null,
 ) {
-    companion object {
-        const val DEFAULT_MODEL = "auto"
+    init {
+        require(temperature == null || temperature.isFinite())
+        require(maxOutputTokens == null || maxOutputTokens > 0)
     }
 }
 
-/**
- * Streaming contract. Content deltas are raw text fragments in order;
- * usage (when reported) applies to the whole request.
- */
-sealed class StreamEvent {
-    /** Incremental assistant text. */
-    class ContentDelta(val text: String) : StreamEvent()
+data class ProviderRequest(
+    val requestId: RequestId,
+    val conversationId: ConversationId,
+    val turnId: TurnId,
+    val messages: List<ConversationMessage>,
+    val options: ChatOptions,
+    val tools: List<ToolDefinition> = emptyList(),
+) {
+    init { require(messages.isNotEmpty()) }
+}
 
-    /** Provider-reported token usage for this request (usually last). */
-    class UsageReported(val usage: Usage) : StreamEvent()
+/** Provider-neutral adapter boundary. Adapters own wire protocols and credentials, never Android execution. */
+interface LlmProvider {
+    val identity: ProviderIdentity
+    val capabilities: ProviderCapabilities
 
-    /** Terminal event; no [ContentDelta] may follow it. */
-    object Completed : StreamEvent()
+    suspend fun complete(request: ProviderRequest): ProviderResponse
+
+    /** Cold stream; collection cancellation must cancel the underlying provider operation. */
+    fun stream(request: ProviderRequest): Flow<ProviderStreamEvent>
+
+    suspend fun listModels(): List<ModelInfo>
+}
+
+sealed interface ProviderStreamEvent {
+    data class Started(val requestId: RequestId) : ProviderStreamEvent
+    data class ContentDelta(val requestId: RequestId, val delta: MessageContent) : ProviderStreamEvent
+    data class ToolCallDelta(val requestId: RequestId, val toolCallId: ToolCallId, val name: String?, val argumentsFragment: String) : ProviderStreamEvent
+    data class ToolCallReady(val requestId: RequestId, val call: ToolCallRequest) : ProviderStreamEvent
+    data class UsageReported(val requestId: RequestId, val usage: TokenUsage) : ProviderStreamEvent
+    data class Completed(val response: ProviderResponse) : ProviderStreamEvent
+}
+
+/** Monotonic request ID source; UUIDs avoid collisions across process restarts. */
+fun interface RequestIdGenerator {
+    fun next(): RequestId
+    companion object {
+        val UUID = RequestIdGenerator { RequestId(java.util.UUID.randomUUID().toString()) }
+    }
 }

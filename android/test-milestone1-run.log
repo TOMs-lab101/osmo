@@ -1,0 +1,52 @@
+Starting a Gradle Daemon, 1 busy Daemon could not be reused, use --status for details
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:processDebugNavigationResources
+> Task :app:parseDebugLocalResources
+> Task :app:javaPreCompileDebug
+> Task :app:checkDebugAarMetadata
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugRFile
+> Task :app:compileDebugNavigationResources
+> Task :app:mergeDebugResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebugUnitTest
+> Task :app:processDebugManifestForPackage
+> Task :app:processDebugResources
+
+> Task :app:compileDebugKotlin
+w: file:///C:/Users/Welcome/OneDrive/Desktop/MY%20PROJECTS/Anibus%20AI/android/app/src/main/kotlin/ai/anibus/control/AnibusAccessibilityService.kt:94:29 The corresponding parameter in the supertype 'ScreenSession' is named 'screenHeightPx'. This may cause problems when calling this function with named arguments.
+w: file:///C:/Users/Welcome/OneDrive/Desktop/MY%20PROJECTS/Anibus%20AI/android/app/src/main/kotlin/ai/anibus/control/AnibusAccessibilityService.kt:107:27 The corresponding parameter in the supertype 'ScreenSession' is named 'screenHeightPx'. This may cause problems when calling this function with named arguments.
+w: file:///C:/Users/Welcome/OneDrive/Desktop/MY%20PROJECTS/Anibus%20AI/android/app/src/main/kotlin/ai/anibus/ui/spirit/AnibusSpirit.kt:167:21 'fun quadraticBezierTo(x1: Float, y1: Float, x2: Float, y2: Float): Unit' is deprecated. Use quadraticTo() for consistency with cubicTo().
+
+> Task :app:compileDebugJavaWithJavac NO-SOURCE
+> Task :app:bundleDebugClassesToRuntimeJar FAILED
+
+[Incubating] Problems report is available at: file:///C:/Users/Welcome/OneDrive/Desktop/MY%20PROJECTS/Anibus%20AI/android/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:bundleDebugClassesToRuntimeJar' (registered by plugin 'com.android.internal.application').
+> java.nio.file.FileSystemException: C:\Users\Welcome\OneDrive\Desktop\MY PROJECTS\Anibus AI\android\app\build\intermediates\runtime_app_classes_jar\debug\bundleDebugClassesToRuntimeJar\classes.jar: The process cannot access the file because it is being used by another process
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.8.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD FAILED in 59s
+19 actionable tasks: 19 executed
