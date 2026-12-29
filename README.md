@@ -1,114 +1,64 @@
 # OSMO
 
-**OSMO** is an AI-powered mobile operating environment — a personal AI assistant for Android that connects AI models, personal context, tools, and smartphone capabilities through a single, unified interface.
+OSMO is an Android AI assistant that connects cloud AI models to a mobile interface and can carry out selected phone actions with the user's approval.
 
-OSMO is the continuation and evolution of the earlier **Anibus** project. The codebase and identity have been rebranded from `ai.anibus` / "Anibus" to `ai.osmo` / "OSMO" (see `docs/CHANGELOG.md` and `docs/OSMO_REBRANDING_REPORT.md`).
+**The model runs on a provider's servers.** OSMO is the Android client and action layer; it does not run an AI model locally and does not work offline.
 
----
+## What it does today
 
-## What OSMO is
+- Chat with configured OpenAI-compatible, Google Gemini, and Anthropic providers.
+- Stream model responses and support provider tool/function calls.
+- Add, configure, test, and select model providers in Settings.
+- Let the model request supported phone actions through Android Accessibility.
+- Require typed approval for actions that are not automatically permitted.
+- Store provider API keys using Android Keystore encryption.
 
-OSMO is not just another chatbot. It is an **orchestration layer** that lets a user interact with AI naturally and delegate supported tasks to an agent that can use authorized tools on the device — such as opening apps, navigating system settings (e.g. Wi-Fi), opening URLs, searching the web, tapping on-screen controls, scrolling, and typing into focused fields — all gated by an explicit typed approval flow ("approve" / "approve all" / "deny" / "cancel").
+## Phone actions
 
-## Why it exists
+The current action layer supports a limited set of operations, including opening apps, opening selected Settings screens, opening URLs, web search, tapping visible controls, scrolling, navigating Home/Back, and typing into the focused text field.
 
-- AI should be **useful**, not just conversational.
-- AI should be **accessible beyond expensive flagship devices**, running well on modest hardware.
-- Different AI models should be **interchangeable** — OSMO is not locked to one provider.
-- **Local and cloud intelligence** should coexist.
-- Users should **retain control** over their devices and data — no action runs without explicit user approval.
-- Complex capabilities should be **modular** and extensible.
+Phone control requires the user to enable OSMO's Accessibility service in Android Settings. Actions are restricted by policy and approval checks. This is not unrestricted control of the device.
 
-> These are guiding principles and long-term goals. Not all of them are fully implemented yet. See `docs/FEATURES.md` and `docs/ROADMAP.md` for what is actually built today versus what is planned.
+## Current limitations
 
-## Main capabilities (current implementation)
+- Internet access and a provider API key are required for AI responses.
+- No on-device model inference or offline AI.
+- Voice input is not implemented; the microphone control is disabled.
+- Text-to-speech is not implemented.
+- Image, camera, and audio understanding are not implemented.
+- Notifications are not handled.
+- Automated UI/instrumentation tests are not present.
+- The Anthropic adapter does not yet have dedicated unit tests.
+- Real-device end-to-end behavior still needs broader validation.
 
-- **AI chat** with interchangeable model providers: OpenAI-compatible, Google Gemini, and Anthropic (text + streaming + tool calling).
-- **Provider registry** in Settings: add, edit, and remove providers; enter and test API keys; load available models; select a model per conversation.
-- **Agentic phone control** via Android accessibility services: parse natural-language commands (open app, open settings, open URL, web search, find-and-tap, scroll, home, back, type text), enforce an action policy (forbidden / needs-approval / granted), run tasks through a guarded accessibility bridge, and verify outcomes by re-checking the screen tree before and after each action.
-- **Sensitive-screen guard**: fail-closed blocking of banking/financial/UPI/PIN/password/masked/unlabeled input surfaces, plus guards against the app's own window and mismatched trees.
-- **Keystore-backed secret storage**: API keys encrypted with AES-GCM via the Android Keystore.
-- **Strict typed command grammar** and a tool-calling loop that feeds results back to the model, with replay protection and structured error handling.
+OSMO's ability to run on a particular phone depends on its Android version, memory, manufacturer restrictions, and the performance of its accessibility service. The project does not promise support for every low-end device.
 
-## What is NOT implemented yet
+## Technology
 
-- Voice input (microphone button is a stub — disabled).
-- Voice output / text-to-speech.
-- Instrumented/UI tests (`androidTest` source set is missing).
-- Offline / local model inference (all current providers are cloud APIs).
-- Notifications handling.
+- Kotlin
+- Android / Jetpack Compose
+- Android Accessibility Service
+- OpenAI-compatible, Gemini, and Anthropic API adapters
+- Kotlin coroutines
+- Android Keystore
+- Gradle
 
-See `docs/FEATURES.md` for a complete status inventory and `docs/ROADMAP.md` for the planned build order.
+See [Technology stack](docs/TECH_STACK.md), [Architecture](docs/OSMO_ARCHITECTURE.md), and [Android integration](docs/ANDROID_INTEGRATION.md).
 
-## Technology stack
+## Build and test
 
-- **Language:** Kotlin
-- **UI:** Jetpack Compose (Material3), Compose BOM 2025.01.00
-- **Runtime:** Android, minSdk 28, compileSdk 36, targetSdk unset (AGP default = compileSdk)
-- **Build:** Android Gradle Plugin 9.4.1, Gradle 9.8.1, Kotlin Compose compiler plugin 2.3.21
-- **Concurrency:** kotlinx-coroutines 1.9.0
-- **Networking:** `java.net.HttpURLConnection` (no OkHttp/Retrofit)
-- **Testing:** JUnit 4.13.2, kotlinx-coroutines-test 1.9.0 (unit tests only)
-- **Security:** Android Keystore (AES-GCM 256) for API-key encryption; SharedPreferences for non-secret config
+Development instructions: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-See `docs/TECH_STACK.md` for full dependency details.
+From PowerShell, run:
 
-## Project structure
-
-```
-OSMO/
-├── README.md
-├── ANIBUS_CODEBASE_AUDIT.md          (historical Phase-1 audit of the Anibus codebase)
-├── AI Architecture Deliverable ...   (historical research report, pre-rebrand)
-├── docs/
-│   ├── OSMO_VISION.md
-│   ├── OSMO_ARCHITECTURE.md
-│   ├── FEATURES.md
-│   ├── TECH_STACK.md
-│   ├── AI_SYSTEM.md
-│   ├── ANDROID_INTEGRATION.md
-│   ├── ROADMAP.md
-│   ├── DEVELOPMENT.md
-│   ├── CHANGELOG.md
-│   └── OSMO_REBRANDING_REPORT.md
-├── android/
-│   ├── build.gradle.kts
-│   ├── settings.gradle.kts
-│   ├── gradle.properties
-│   ├── gradle/wrapper/ (Gradle 9.8.1)
-│   └── app/
-│       ├── build.gradle.kts
-│       ├── src/main/AndroidManifest.xml
-│       ├── src/main/kotlin/ai/osmo/  (package ai.osmo)
-│       │   ├── MainActivity.kt
-│       │   ├── OsmoApplication.kt
-│       │   ├── OsmoApp.kt
-│       │   ├── data/Message.kt
-│       │   ├── conversation/ (ConversationViewModel, ConversationEngine, AiRuntime)
-│       │   ├── provider/ (LlmProvider + OpenAI/Gemini/Anthropic adapters, WireJson, Keystore store, HttpTransport, ProviderRuntime)
-│       │   ├── control/ (ScreenSession, OsmoAccessibilityService, TaskExecutor, CommandParser, ActionPolicy, ControlCoordinator, ControlToolGateway, ...)
-│       │   ├── ui/ (OsmoApp, ConversationStates, MessageFormatting, SettingsScreen, SettingsViewModel, theme, spirit)
-│       │   └── res/ (values, drawable, mipmap, xml)
-│       └── src/test/kotlin/ai/osmo/  (unit tests + fakes)
-└── graphify-out/                     (generated knowledge-graph cache)
+```powershell
+cd android
+.\gradlew.bat :app:assembleDebug
+.\gradlew.bat :app:testDebugUnitTest
 ```
 
-## Installation and development
+## Project status
 
-See `docs/DEVELOPMENT.md` for setup, build, and test instructions.
+OSMO is an early-stage student project. The current implementation is a cloud-backed chat client with a guarded Android action layer. Voice, multimodal input, notifications, and broader device validation remain future work.
 
-## Roadmap
-
-See `docs/ROADMAP.md` for the staged plan:
-1. Foundation and rebranding (complete — this phase)
-2. Reliable AI chat
-3. Tool calling and action verification
-4. Voice input/output
-5. Multimodal support
-6. Local model integration
-7. Resource-efficient operation
-8. Specialized experiences (OSMO Learn, OSMO Krishi, OSMO Vision, OSMO Agent)
-
----
-
-**License / scope:** This is a personal student project. No subscriptions, no GPU, CPU-only local development is supported; heavier training can use Kaggle's free GPU tier. See `docs/DEVELOPMENT.md`.
+See [Features](docs/FEATURES.md) for implementation status and [Roadmap](docs/ROADMAP.md) for planned work.
