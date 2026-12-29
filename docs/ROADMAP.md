@@ -1,102 +1,49 @@
 # OSMO — Roadmap
 
-**Product:** OSMO  
-**Status:** Phase 1 (Foundation & rebranding) complete — this is the continuation of the earlier Anibus codebase, rebranded to OSMO.
+This roadmap separates work that exists from work that remains. A planned item is not an implemented feature.
 
-The roadmap is staged and realistic. Each phase lists what is **completed**, **in progress**, and **planned**. Capabilities are not claimed unless implemented and tested.
+## Current baseline
 
----
+OSMO currently provides cloud-backed text chat, provider configuration, model selection, tool calling, and a guarded Android Accessibility action layer.
 
-## Phase 1 — Foundation and rebranding ✅ COMPLETED
+AI inference is remote. OSMO does not include an on-device model runtime or offline AI mode; local inference is not part of the current product plan.
 
-- Rebrand `ai.anibus` / "Anibus" → `ai.osmo` / "OSMO" (package, namespace, applicationId, class names, resources, strings, theme).
-- Migrate all Kotlin sources under `ai/osmo` (main + test).
-- Update Manifest, resources (strings, colors, themes, accessibility-service XML, icons), Gradle files.
-- Create documentation suite: `README.md`, `docs/OSMO_VISION.md`, `docs/OSMO_ARCHITECTURE.md`, `docs/FEATURES.md`, `docs/TECH_STACK.md`, `docs/AI_SYSTEM.md`, `docs/ANDROID_INTEGRATION.md`, `docs/ROADMAP.md`, `docs/DEVELOPMENT.md`, `docs/CHANGELOG.md`, `docs/OSMO_REBRANDING_REPORT.md`.
-- Verify: no residual `anibus` references in source; debug build succeeds; unit tests run.
+## Next priorities
 
-> No new AI features were added in this phase. Only identity, packaging, and documentation changed.
+### 1. Stabilize the existing app
+- Re-run the full debug build and JVM unit-test suite from a clean checkout.
+- Add dedicated tests for the Anthropic provider.
+- Add tests for Settings state and provider configuration.
+- Fix known compiler warnings and the tool-refusal message formatting issue.
+- Verify provider error handling and cancellation behavior.
 
----
+### 2. Validate Android actions on real devices
+- Test the accessibility service on supported Android versions and device manufacturers.
+- Verify each supported action and its failure behavior.
+- Improve action-target matching and sensitive-screen detection.
+- Add instrumentation/UI tests for critical flows.
+- Document known Android restrictions and unsupported actions.
 
-## Phase 2 — Reliable AI chat 🔲 PLANNED
+### 3. Improve the chat experience
+- Improve conversation state and provider/model selection persistence.
+- Improve loading, cancellation, error, and approval states.
+- Improve accessibility and small-screen layout behavior.
 
-- Harden the OpenAI-compatible and Gemini chat paths (edge cases, malformed responses, empty choices).
-- Add `AnthropicProviderTest` (provider exists but is untested).
-- Add unit tests for `SettingsScreen` / `SettingsViewModel` (currently missing).
-- Persist last-selected provider/model across app restarts.
-- Improve streaming UX (cancellation, partial-output handling already present; polish).
-- Fix known code warnings: `ScreenSession` override parameter names (`screenHeightPx`), deprecated `quadraticBezierTo` → `quadraticTo` in `OsmoSpirit`.
+### 4. Evaluate voice support
+- Decide whether voice input and text-to-speech are practical for the target devices.
+- If approved, implement permissions, lifecycle handling, and clear user controls.
+- Do not describe voice as available until it is implemented and tested.
 
----
+### 5. Evaluate multimodal input
+- Assess image input and camera integration as separate features.
+- Confirm provider support, data handling, permissions, and device compatibility before implementation.
+- Do not promise image, camera, or audio understanding until working end-to-end.
 
-## Phase 3 — Tool calling and action verification 🔲 PLANNED
+## Explicitly out of scope
 
-- Fix the `ControlToolGateway.refusalMessage` quote-nesting bug for `find_and_tap` and `type_text`.
-- Expand `TaskExecutor` integration coverage (tests currently use `FakeScreenSession`, not the real accessibility service).
-- Add more device tasks (e.g. toggle-type actions, app-specific deep links) — each gated by `ActionPolicy`.
-- Strengthen `SensitiveScreenGuard` detection (reduce false positives/negatives).
-- Run accessibility end-to-end flows on a real device/emulator (requires user to enable the accessibility service).
+- Running language models directly on the phone.
+- Offline AI inference.
+- Claims that OSMO can run every feature on 2 GB or other low-memory phones.
+- Replacing Android or acting as an unrestricted device-control system.
 
----
-
-## Phase 4 — Voice input/output 🔲 PLANNED
-
-- Replace the microphone stub: `MicrophoneButton(state = MicrophoneUiState.UNAVAILABLE, onClick = null)` → live voice input.
-- Add `android.permission.RECORD_AUDIO` and a speech-recognition path.
-- Add text-to-speech (TTS) for reading model replies aloud.
-- Voice is currently **absent**; this is a new feature, not a bug fix.
-
----
-
-## Phase 5 — Multimodal support 🔲 PLANNED
-
-- Image input / camera input.
-- Image understanding via a multimodal-capable provider.
-- Audio understanding.
-
-> Not started. No image/camera/audio code exists. Multimodal support is a long-term direction (objective E in `docs/OSMO_VISION.md`), not a near-term commitment.
-
----
-
-## Phase 6 — Local model integration 🔲 PLANNED (research)
-
-- Investigate lightweight models, quantization, and efficient inference.
-- Evaluate on-device inference on constrained hardware (CPU-only, limited RAM).
-- Decide whether local models can meet quality/latency bars; cloud APIs remain the default.
-
-> Does **not** promise offline operation on a 2 GB RAM smartphone. Research-led; may remain cloud-default.
-
----
-
-## Phase 7 — Resource-efficient operation 🔲 PLANNED
-
-- Optimize for modest devices: smaller Compose layouts, reduced overdraw, efficient coroutine use, byte-limited HTTP bodies (already present in `HttpTransport`).
-- Test on older/resource-constrained Android devices.
-- Enable minification for release builds (currently `isMinifyEnabled = false`).
-
----
-
-## Phase 8 — Specialized experiences 🔲 PLANNED (future product directions)
-
-- OSMO Learn — educational assistance.
-- OSMO Krishi — agricultural assistance.
-- OSMO Vision — image understanding.
-- OSMO Agent — tool-based task execution.
-
-> These are future product directions, not existing modules. No work has begun.
-
----
-
-## Summary: completed vs planned
-
-| Phase | Name | Status |
-|---|---|---|
-| 1 | Foundation and rebranding | ✅ Completed |
-| 2 | Reliable AI chat | 🔲 Planned |
-| 3 | Tool calling and action verification | 🔲 Planned |
-| 4 | Voice input/output | 🔲 Planned |
-| 5 | Multimodal support | 🔲 Planned |
-| 6 | Local model integration | 🔲 Planned (research) |
-| 7 | Resource-efficient operation | 🔲 Planned |
-| 8 | Specialized experiences | 🔲 Planned (future) |
+These exclusions keep the project focused on a realistic cloud-backed Android assistant.
