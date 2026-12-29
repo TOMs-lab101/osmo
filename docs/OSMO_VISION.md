@@ -1,89 +1,42 @@
-# OSMO Vision
+# OSMO — Product direction
 
-**Product:** OSMO  
-**Category:** AI-powered mobile operating environment / personal AI assistant  
-**Platform:** Android  
-**Status:** Early-stage evolution of the earlier Anibus codebase (rebranded to OSMO)
+## What OSMO is
 
----
+OSMO is an Android AI assistant that connects cloud-hosted language models to a mobile interface and a permission-controlled set of phone actions.
 
-## Core vision
+The Android app handles the interface, provider configuration, conversation flow, approval process, and supported device interactions. AI inference happens on the selected provider's servers.
 
-OSMO aims to make intelligent AI capabilities more accessible, useful, and adaptable across smartphones — especially older and resource-constrained devices.
+## Product principles
 
-The goal is **not** simply to create another chatbot.
+- **Useful, not just conversational:** connect model responses to practical, user-approved phone actions.
+- **Provider choice:** allow users to configure supported model providers instead of locking the app to one provider.
+- **User control:** make device actions visible and require approval where policy says it is needed.
+- **Modular design:** keep provider, conversation, and Android-control responsibilities separated.
+- **Honest capability claims:** clearly distinguish working features from incomplete or planned features.
 
-OSMO should evolve into an intelligent system that connects AI models, personal context, tools, and smartphone capabilities through a **unified interface**. It should allow users to interact with AI naturally and delegate supported tasks to an agent that can use authorized tools.
+## Intended experience
 
----
+A user chats with a configured cloud model. When a request can be handled by a supported phone action, the model may request that action. OSMO checks the request against its action policy, asks for typed approval when required, executes an allowed action through Android Accessibility, and returns the result to the conversation.
 
-## Core philosophy
+## Platform and connectivity
 
-| Principle | What it means |
-|---|---|
-| AI should be useful, not just conversational | Conversation is the input, but the output should be action — getting things done on the device. |
-| Accessible beyond flagship devices | OSMO should run acceptably on modest hardware; it is not gated behind expensive phones. |
-| Models are interchangeable | Different AI models and providers should be swappable; OSMO is not locked to one vendor. |
-| Local and cloud coexist | Cloud models provide capability today; local/on-device models are investigated for privacy and offline use. |
-| User retains control | No device action runs without explicit user approval. The user is always in the loop. |
-| Modular and extensible | Complex capabilities are modular, not a monolithic lock-in to one model or one feature set. |
+OSMO is an Android application, not a replacement Android operating system. It requires internet access and a configured cloud AI provider for model responses. It does not include an on-device model runtime or offline AI mode.
 
-> These are **design principles and long-term goals**. They describe the direction OSMO is headed, not everything it already achieves. Distinguishing the vision from implemented functionality is intentional.
+Compatibility with older phones must be tested on real devices. Android version, available memory, vendor restrictions, network quality, and accessibility implementation can all affect the experience. OSMO does not guarantee that it will run well on every low-end phone.
 
----
+## Current scope
 
-## Long-term objectives
+Implemented today:
+- Text chat with supported cloud providers.
+- Provider and model configuration.
+- Tool calling for a limited set of phone actions.
+- Policy checks and typed approval.
+- Android Accessibility-based execution.
 
-### A. Unified AI interface
-One interface for interacting with different AI models and capabilities. A single conversation surface regardless of which provider or model backs it.
+Not implemented today:
+- Voice input or speech output.
+- Image, camera, or audio understanding.
+- Notification management.
+- Offline AI or on-device model inference.
 
-### B. AI orchestration
-An orchestration layer that connects user requests, models, context, and available tools — routing each request to the right model and the right tool set.
-
-### C. Agentic capabilities
-The ability to interpret a request, select tools, execute authorized actions, and verify outcomes. The agent proposes; the user approves; the agent acts and reports back.
-
-### D. Smartphone integration
-Integrate with supported Android capabilities such as:
-- Application launching.
-- Opening system settings.
-- Internet / Wi-Fi settings navigation.
-- Notifications, where permission allows.
-- Accessibility-based interactions, where permitted.
-- Other authorized device operations.
-
-### E. Multimodal intelligence
-Long-term support for text, voice, images, camera input, and audio understanding.
-
-> OSMO does **not** promise that every model or multimodal capability will work offline on a 2 GB RAM smartphone. Local inference is an area of investigation, not a guaranteed shipping feature.
-
-### F. Local AI
-Investigate lightweight models, quantization, and efficient inference to support compatible devices with limited RAM and processing power. This is research-led; cloud APIs remain the default path for capable models.
-
-### G. Modular experiences
-Future specialized experiences may include:
-- **OSMO Learn** — educational assistance.
-- **OSMO Krishi** — agricultural assistance.
-- **OSMO Vision** — image understanding.
-- **OSMO Agent** — tool-based task execution.
-
-These are **future product directions**, not existing modules.
-
----
-
-## Intended audience
-
-OSMO is intended for users who want an AI assistant that can actually act on their phone — not just talk — and for developers interested in an open, provider-agnostic, accessibility-driven agent architecture on Android. It is being built with zero-budget, resource-constrained development in mind (CPU-only local dev, no paid services).
-
----
-
-## Vision vs. implementation today
-
-| Area | Vision (long term) | Implemented today |
-|---|---|---|
-| Chat | Unified interface across providers | Text chat with OpenAI-compatible, Gemini, Anthropic |
-| Voice | Full voice input + output | Microphone button present but **stubbed / disabled** |
-| Actions | Authorized task execution across the phone | Parsed commands + accessibility-driven execution + approval gating |
-| Safety | User always in control | Typed approval + sensitive-screen guard (fail-closed) |
-| Models | Local + cloud, interchangeable | Cloud providers only; local AI not yet integrated |
-| Multimodal | Text, voice, image, camera, audio | Text only |
+See [FEATURES.md](FEATURES.md) for the detailed status.
