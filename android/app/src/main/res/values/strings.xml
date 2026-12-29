@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Anibus</string>
-    <string name="anibus_accessibility_label">Anibus Phone Control</string>
-    <string name="anibus_accessibility_description">Lets Anibus see the screen and perform the specific actions you approve in chat, such as opening Settings or tapping a labelled control. Anibus never acts on destructive or privacy-sensitive actions.</string>
+    <string name="app_name">OSMO</string>
+    <string name="osmo_accessibility_label">OSMO Phone Control</string>
+    <string name="osmo_accessibility_description">Lets OSMO see the screen and perform the specific actions you approve in chat, such as opening Settings or tapping a labelled control. OSMO never acts on destructive or privacy-sensitive actions.</string>
 </resources>

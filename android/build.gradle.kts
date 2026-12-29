@@ -1,4 +1,4 @@
-// Root build file for the Anibus Android app.
+// Root build file for the OSMO Android app.
 // AGP 9.x ships built-in Kotlin support: we intentionally do NOT apply
 // org.jetbrains.kotlin.android. Kotlin compilation is driven by
 // com.android.application itself; the compose compiler plugin is applied

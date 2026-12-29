@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Anibus"
+rootProject.name = "OSMO"
 include(":app")

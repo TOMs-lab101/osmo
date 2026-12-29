@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Minimal dark theme; all real styling happens in Compose. -->
-    <style name="Theme.Anibus" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/anibus_background</item>
-        <item name="android:statusBarColor">@color/anibus_background</item>
-        <item name="android:navigationBarColor">@color/anibus_background</item>
+    <style name="Theme.Osmo" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/osmo_background</item>
+        <item name="android:statusBarColor">@color/osmo_background</item>
+        <item name="android:navigationBarColor">@color/osmo_background</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

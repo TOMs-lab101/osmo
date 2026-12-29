@@ -1,0 +1,254 @@
+package ai.osmo.control
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.content.Intent
+import android.graphics.Path
+import android.graphics.Rect
+import android.os.Bundle
+import android.provider.Settings
+import android.view.accessibility.AccessibilityNodeInfo
+
+/**
+ * The real [ScreenSession], backed by the Android accessibility service.
+ *
+ * Everything here acts on the REAL screen: real tree sampling, real gesture
+ * dispatch, real app launches. This class contains no mock behaviour; if an
+ * action cannot be performed it returns false and the control layer reports
+ * that honestly in chat.
+ */
+class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
+
+    companion object {
+        /** The live service instance, null until the OS binds it. */
+        @Volatile
+        var instance: OsmoAccessibilityService? = null
+            private set
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this@OsmoAccessibilityService
+    }
+
+    /**
+     * The service samples [rootInActiveWindow] live on demand, so incoming
+     * events need no bookkeeping — the tree is re-read fresh before every
+     * action and after every action for verification.
+     */
+    override fun onAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent?) {
+        // Intentionally empty: nothing is cached from events.
+    }
+
+    override fun onInterrupt() {
+        // Nothing cached to drop; the next capture simply samples live again.
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        instance = null
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        instance = null
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------ ScreenSession
+
+    override fun currentForegroundApp(): String? =
+        rootInActiveWindow?.packageName?.toString()
+
+    override fun captureTree(): UiNode? {
+        val root = rootInActiveWindow ?: return null
+        return toUiNode(root)
+    }
+
+    /** Deep-copies a live [AccessibilityNodeInfo] subtree into a [UiNode] snapshot. */
+    private fun toUiNode(node: AccessibilityNodeInfo): UiNode {
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        val children = buildList {
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                add(toUiNode(child))
+            }
+        }
+        return UiNode(
+            text = node.text?.toString(),
+            contentDescription = node.contentDescription?.toString(),
+            clickable = node.isClickable,
+            className = node.className?.toString(),
+            packageName = node.packageName?.toString(),
+            bounds = IntBounds(bounds.left, bounds.top, bounds.right, bounds.bottom),
+            enabled = node.isEnabled,
+            selected = node.isSelected,
+            focused = node.isFocused,
+            editable = node.isEditable,
+            password = node.isPassword,
+            children = children,
+        )
+    }
+
+    override fun tap(x: Int, y: Int): Boolean =
+        stroke { path ->
+            path.moveTo(x.toFloat(), y.toFloat())
+            path.lineTo(x.toFloat(), y.toFloat() + 1f)
+        }
+
+    override fun screenDown(distancePx: Int): Boolean {
+        val metrics = resources.displayMetrics
+        val x = metrics.widthPixels / 2f
+        // Drag distance clamped to the middle of the screen so the gesture
+        // path always starts and ends on-screen.
+        val startY = metrics.heightPixels * 0.35f
+        val endY = (startY + distancePx).coerceAtMost(metrics.heightPixels * 0.85f)
+        return stroke { path ->
+            path.moveTo(x, startY)
+            path.lineTo(x, endY)
+        }
+    }
+
+    override fun screenUp(distancePx: Int): Boolean {
+        val metrics = resources.displayMetrics
+        val x = metrics.widthPixels / 2f
+        val startY = metrics.heightPixels * 0.65f
+        val endY = (startY - distancePx).coerceAtLeast(metrics.heightPixels * 0.15f)
+        return stroke { path ->
+            path.moveTo(x, startY)
+            path.lineTo(x, endY)
+        }
+    }
+
+    override fun goHome(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
+
+    override fun goBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
+
+    override fun openAppByLabel(label: String): Boolean {
+        val context = this
+        val normalized = label.trim().lowercase()
+
+        // Common browser aliases -> Chrome package first.
+        val aliasPackage = when (normalized) {
+            "chrome", "google chrome", "browser" -> "com.android.chrome"
+            else -> null
+        }
+        if (aliasPackage != null) {
+            val launch = packageManager.getLaunchIntentForPackage(aliasPackage)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                return try { startActivity(launch); true } catch (t: Exception) { false }
+            }
+        }
+
+        val intent = when {
+            normalized == "settings" || normalized == "system settings" ||
+                normalized == "modernized settings" || normalized.contains("settings") ->
+                Intent(Settings.ACTION_SETTINGS)
+            else -> matchLauncherIntent(normalized)
+                ?: return false
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (t: Exception) {
+            // Never silently pretend the app opened.
+            false
+        }
+    }
+
+    override fun openSettingsPage(page: String): Boolean {
+        val normalized = page.trim().lowercase()
+        val intent = when {
+            normalized == "wifi" || normalized == "wi-fi" || normalized == "wlan" ||
+                normalized.contains("wifi") || normalized.contains("wi-fi") || normalized.contains("wlan") ->
+                Intent(Settings.ACTION_WIFI_SETTINGS)
+            else -> return false
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            startActivity(intent)
+            true
+        } catch (t: Exception) {
+            false
+        }
+    }
+
+    override fun openUrl(url: String): Boolean {
+        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            startActivity(intent)
+            true
+        } catch (t: Exception) {
+            false
+        }
+    }
+
+    /** Finds the home intent of an installed app matching [normalized]. */
+    private fun matchLauncherIntent(normalized: String): Intent? {
+        val pm = packageManager
+        val launchables = pm.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+            0,
+        ).filter { it.activityInfo != null }
+
+        val exact = launchables.firstOrNull {
+            it.loadLabel(pm).toString().trim().lowercase() == normalized
+        }
+        val inLabel = launchables.firstOrNull {
+            it.loadLabel(pm).toString().trim().lowercase().contains(normalized)
+        }
+        val inPackage = launchables.firstOrNull {
+            it.activityInfo.packageName.lowercase().contains(normalized)
+        }
+
+        val target = exact ?: inLabel ?: inPackage ?: return null
+        return pm.getLaunchIntentForPackage(target.activityInfo.packageName)
+    }
+
+    override fun typeText(text: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val target = findEditable(root) ?: return false
+        // Real typing appends; preserve whatever is already in the field.
+        val existing = target.text?.toString() ?: ""
+        val args = Bundle().apply {
+            putCharSequence(
+                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                existing + text,
+            )
+        }
+        return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
+    /**
+     * Depth-first search for a FOCUSED editable node. There is deliberately
+     * NO broader fallback: keystrokes must never be sent to an arbitrary
+     * editable field — text entry always targets whichever field the OS
+     * focus model has actually focused, verified against the re-sampled
+     * tree before dispatch.
+     */
+    private fun findEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isEditable && node.isFocused) return node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            findEditable(child)?.let { return it }
+        }
+        return null
+    }
+
+    // ------------------------------------------------------------- helpers
+
+    /** Dispatches a one-finger stroke using [pathFrom] to build the path. */
+    private fun stroke(pathFrom: (Path) -> Unit): Boolean {
+        val path = Path()
+        pathFrom(path)
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+}
+

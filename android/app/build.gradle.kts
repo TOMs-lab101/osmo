@@ -1,15 +1,15 @@
-// App module for Anibus — a native Android AI phone agent.
+// App module for OSMO — a native Android AI phone agent.
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
-    namespace = "ai.anibus"
+    namespace = "ai.osmo"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "ai.anibus"
+        applicationId = "ai.osmo"
         minSdk = 28
         versionCode = 1
         versionName = "0.1.0"
