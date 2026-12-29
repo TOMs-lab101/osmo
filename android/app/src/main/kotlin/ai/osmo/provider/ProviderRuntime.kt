@@ -1,6 +1,5 @@
 package ai.osmo.provider
 
-import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,7 +34,12 @@ enum class ApiProtocol(val displayName: String) {
     ANTHROPIC_NATIVE("Anthropic Native"),
 }
 
-class ProviderRuntime(context: Context) {
+class ProviderRuntime(
+    /** Injectable credential store for JVM unit tests; production defaults to the Keystore-backed store. */
+    private val credentials: CredentialStore,
+    /** Injectable SharedPreferences for JVM unit tests; production defaults to the app's private prefs. */
+    private val prefs: SharedPreferences,
+) {
 
     /** Non-secret configuration of one user-added provider. Kept name for wire-history compat. */
     data class OpenAiCompatibleConfig(
@@ -60,9 +64,6 @@ class ProviderRuntime(context: Context) {
         }
     }
 
-    private val appContext: Context = context.applicationContext
-    private val credentials: CredentialStore = SecretKeystoreStore(context)
-
     private val versionFlow = MutableStateFlow(0L)
 
     /** Monotonic bump whenever config or credential state changes. */
@@ -75,10 +76,6 @@ class ProviderRuntime(context: Context) {
     // ------------------------------------------------------------------
     // Config persistence (SharedPreferences via org.json)
     // ------------------------------------------------------------------
-
-    private val prefs: SharedPreferences by lazy {
-        appContext.getSharedPreferences(STORE_NAME, Context.MODE_PRIVATE)
-    }
 
     /** Loads all saved configs, tolerating corrupt rows. Old rows (pre-protocol)
      *  load as [ApiProtocol.OPENAI_COMPATIBLE]; unknown protocol strings fall back
@@ -341,7 +338,7 @@ class ProviderRuntime(context: Context) {
     fun currentProviders(): List<LlmProvider> = configs().map { buildProvider(it) }
 
     companion object {
-        private const val STORE_NAME = "Osmo_provider_configs"
+        internal const val STORE_NAME = "Osmo_provider_configs"
         private const val CONFIGS_KEY = "configs"
         private const val SELECTED_CONFIG_KEY = "selectedConfigId"
         private const val ID_FIELD = "id"

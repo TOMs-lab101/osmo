@@ -1,7 +1,9 @@
 package ai.osmo
 
 import ai.osmo.provider.ProviderRuntime
+import ai.osmo.provider.SecretKeystoreStore
 import android.app.Application
+import android.content.Context
 
 /**
  * Application-scoped holder for [ProviderRuntime] so both ViewModels in the
@@ -15,7 +17,10 @@ class OsmoApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        providerRuntime = ProviderRuntime(this)
+        providerRuntime = ProviderRuntime(
+            credentials = SecretKeystoreStore(this),
+            prefs = this.getSharedPreferences(ProviderRuntime.STORE_NAME, Context.MODE_PRIVATE),
+        )
     }
 }
 
