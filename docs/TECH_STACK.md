@@ -1,81 +1,47 @@
-# OSMO — Technology Stack
+# OSMO — Technology stack
 
-**Product:** OSMO  
-**Package:** `ai.osmo`  
-**Platform:** Android  
-**Source:** `android/app/build.gradle.kts`, `android/build.gradle.kts`, `android/gradle.properties`, `android/gradle/wrapper/gradle-wrapper.properties`
+## Application
 
----
+| Component | Technology |
+|---|---|
+| Platform | Android |
+| Language | Kotlin |
+| UI | Jetpack Compose / Material 3 |
+| Minimum Android API | 28 |
+| Compile SDK | 36 |
+| Concurrency | Kotlin coroutines |
+| Networking | java.net.HttpURLConnection |
+| AI providers | OpenAI-compatible, Google Gemini, Anthropic |
+| Phone integration | Android Accessibility Service |
+| Secret storage | Android Keystore with AES-GCM |
+| Non-secret settings | SharedPreferences |
+| Unit testing | JUnit 4 and kotlinx-coroutines-test |
 
 ## Build tooling
 
-| Component | Version | Role |
-|---|---|---|
-| Android Gradle Plugin (AGP) | 9.4.1 | Android build / packaging |
-| Gradle wrapper | 9.8.1 | Build runtime |
-| Kotlin Compose compiler plugin | 2.3.21 | Compose compilation |
-| Kotlin language | bundled by AGP 9 (built-in) | Application & test source |
-| Java compatibility | 11 (source/target) | JVM target |
-| `compileSdk` | 36 | Compile target |
-| `minSdk` | 28 | Minimum device API level |
-| `targetSdk` | unset (AGP default = compileSdk 36) | Runtime target (should be set explicitly) |
+The current Gradle configuration uses:
+- Android Gradle Plugin 9.4.1.
+- Gradle wrapper 9.8.1.
+- Compose compiler plugin 2.3.21.
+- Java source/target compatibility 11.
 
-Note: AGP 9 ships built-in Kotlin support; the project deliberately does **not** apply `org.jetbrains.kotlin.android`. The root `build.gradle.kts` applies the Compose plugin version matching the KGP line AGP 9.4 supports.
+The app module's build.gradle.kts is the source of truth for dependency versions and Android SDK settings. Check it before changing build tooling.
 
-## Runtime dependencies (app module)
+## Runtime model
 
-| Dependency | Version | Responsibility |
-|---|---|---|
-| `androidx.activity:activity-compose` | 1.11.0 | Compose Activity integration |
-| `androidx.core:core-ktx` | 1.17.0 | Core Android KTX utilities |
-| `androidx.lifecycle:lifecycle-runtime-ktx` | 2.10.0 | Lifecycle-aware coroutines |
-| `androidx.lifecycle:lifecycle-viewmodel-compose` | 2.10.0 | ViewModel + Compose integration |
-| `org.jetbrains.kotlinx:kotlinx-coroutines-core` | 1.9.0 | Concurrency / async |
-| `androidx.compose:compose-bom` | 2025.01.00 | Compose BOM version alignment |
-| `androidx.compose.ui:ui` | (BOM) | Compose UI core |
-| `androidx.compose.ui:ui-graphics` | (BOM) | Graphics |
-| `androidx.compose.foundation:foundation` | (BOM) | Foundation layouts |
-| `androidx.compose.material3:material3` | (BOM) | Material Design 3 theming/components |
+OSMO sends model requests to configured cloud-provider APIs. The Android app does not bundle a language model or local inference engine. Network access and a valid provider API key are required for AI responses.
 
-No OkHttp, Retrofit, Room, Dagger/Hilt, or other third-party libraries are used. HTTP is implemented with `java.net.HttpURLConnection` via `provider/HttpTransport.kt`.
+No TensorFlow Lite, MediaPipe, ExecuTorch, llama.cpp, or other on-device language-model runtime is configured.
 
-## Test dependencies
+## Testing
 
-| Dependency | Version | Responsibility |
-|---|---|---|
-| `junit:junit` | 4.13.2 | Unit test framework |
-| `org.jetbrains.kotlinx:kotlinx-coroutines-test` | 1.9.0 | Coroutine testing (`runTest`, `runBlocking`) |
+JVM unit tests live under android/app/src/test/kotlin/ai/osmo/. There is currently no Android instrumentation test source set. Unit-test presence does not prove that tests pass; run the commands in DEVELOPMENT.md.
 
-Test source set: `android/app/src/test/kotlin/ai/osmo/` (JVM unit tests). No `androidTest` (instrumented) source set.
+## Security-relevant components
 
-## Gradle configuration
+- API keys are encrypted using Android Keystore-backed AES-GCM.
+- The app declares internet access.
+- The Accessibility service must be manually enabled by the user.
+- The service can inspect visible window content to perform supported actions; this requires careful handling and device testing.
 
-| File | Key settings |
-|---|---|
-| `android/gradle.properties` | `-Xmx2048m`, UTF-8, parallel builds, caching, AndroidX, nonTransitiveRClass, jetifier disabled |
-| `android/settings.gradle.kts` | `rootProject.name = "OSMO"`; includes `:app`; repositories (Google, Maven Central, Gradle Plugin Portal) |
-| `android/build.gradle.kts` | AGP 9.4.1 + Compose plugin 2.3.21 (both `apply false`) |
-| `android/app/build.gradle.kts` | `com.android.application` + Compose plugin; namespace/applicationId `ai.osmo`; release minify disabled |
-
-## Local build environment (this machine)
-
-- Windows 11, AMD Ryzen 5 5600GT (6C/12T), 15.4 GB RAM, AMD Radeon iGPU (512 MB VRAM)
-- CPU-only ML; heavier training → Kaggle free GPU (T4/P100, ~30 h/week, phone-verified)
-- Android SDK at `C:/Users/Welcome/AppData/Local/Android/Sdk`
-- No subscriptions, no GPU locally, no paid services
-
-## Security-relevant tech
-
-- **Android Keystore** + AES-GCM 256 for API-key encryption (`provider/SecretKeystoreStore.kt`)
-- `CharArray` + zeroize for in-memory secrets (`ui/SettingsViewModel.kt`)
-- `SharedPreferences` for non-secret provider config (version-bumped on change)
-- Only `android.permission.INTERNET` declared; accessibility service requires user-granted accessibility permission (not a manifest permission)
-- `allowBackup="true"` (consider opting out for release)
-
-## What is NOT in the stack
-
-- No local / on-device model runtime (no TensorFlow Lite, MediaPipe, ExecuTorch, etc.)
-- No speech-recognition or TTS library
-- No dependency-injection framework
-- No networking library beyond `HttpURLConnection`
-- No crash/analytics SDK
+See ANDROID_INTEGRATION.md for the Android permission and accessibility details.
