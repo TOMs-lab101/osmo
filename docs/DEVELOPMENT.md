@@ -1,113 +1,77 @@
 # OSMO — Development
 
-**Product:** OSMO  
-**Package:** `ai.osmo`  
-**Platform:** Android (minSdk 28, compileSdk 36)
+## Requirements
 
----
+- Windows, macOS, or Linux.
+- Android Studio with a compatible Android SDK installation.
+- JDK compatible with the project's Gradle/Android Gradle Plugin configuration.
+- Internet access to download Gradle and Android dependencies.
 
-## Prerequisites
+Use the Gradle wrapper committed in the repository. Do not install a separate Gradle version unless there is a specific reason.
 
-- Android Studio or the Android command-line SDK tools.
-- Android SDK installed (this machine: `C:/Users/Welcome/AppData/Local/Android/Sdk`).
-- JDK 11 or newer (project targets Java 11).
-- No subscriptions, no paid services, no GPU required for development (CPU-only).
-- Network access required to reach cloud model providers (OpenAI-compatible, Gemini, Anthropic) — API keys are user-supplied.
+## Open the project
 
----
+Open the repository's android/ directory in Android Studio, or use a terminal:
 
-## Project layout
-
-```
-android/
-├── build.gradle.kts            (AGP 9.4.1, Compose plugin 2.3.21, apply false)
-├── settings.gradle.kts         (rootProject.name = "OSMO", include :app)
-├── gradle.properties           (JVM args, caching, AndroidX)
-├── gradle/wrapper/             (Gradle 9.8.1)
-├── local.properties            (sdk.dir — machine-specific, present in repo)
-└── app/
-    ├── build.gradle.kts        (namespace/applicationId = ai.osmo, minSdk 28, compileSdk 36)
-    ├── src/main/
-    │   ├── AndroidManifest.xml
-    │   ├── kotlin/ai/osmo/     (main source, package ai.osmo)
-    │   └── res/                (values, drawable, mipmap-anydpi-v26, xml)
-    └── src/test/kotlin/ai/osmo/ (unit tests + fakes)
+```powershell
+cd C:\dev\OSMO\android
 ```
 
----
+The path above is an example for the developer's local checkout. Your actual folder can be different.
 
 ## Build
 
-From the `android/` directory:
+PowerShell:
+
+```powershell
+.\gradlew.bat :app:assembleDebug
+```
+
+macOS/Linux:
 
 ```bash
-# Debug build (APK)
 ./gradlew :app:assembleDebug
-
-# Release build (unsigned, minify disabled)
-./gradlew :app:assembleRelease
-
-# Clean
-./gradlew clean
 ```
 
-Known build behavior from this checkout:
-- `assembleDebug`: **BUILD SUCCESSFUL** (~8 s).
-- `assembleReviewRun`: **BUILD SUCCESSFUL** (~38 s).
-- Compiler warnings (non-blocking):
-  - `OsmoAccessibilityService.kt:94` and `:107` — override parameter named `screenHeightPx` differs from the `ScreenSession` interface supertype; may cause issues with named arguments.
-  - `OsmoSpirit.kt:167` — `quadraticBezierTo` is deprecated; use `quadraticTo()`.
+The debug APK is normally written under:
 
-`local.properties` contains a machine-specific `sdk.dir`. If you clone on another machine, regenerate it via Android Studio or set `sdk.dir` to your SDK path.
+```text
+android/app/build/outputs/apk/debug/
+```
 
----
+## Run unit tests
 
-## Tests
+PowerShell:
 
-Unit tests (JVM, JUnit 4 + kotlinx-coroutines-test):
+```powershell
+.\gradlew.bat :app:testDebugUnitTest
+```
+
+macOS/Linux:
 
 ```bash
-# Run all unit tests
 ./gradlew :app:testDebugUnitTest
-
-# Run a specific test class
-./gradlew :app:testDebugUnitTest --tests "ai.osmo.provider.OpenAiProviderTest"
 ```
 
-Test inventory (from source):
-- 17 unit test files + 2 fakes
-- 226 test functions
-- Coverage: providers (OpenAI, Gemini, WireJson, HttpTransport, secret codec), control (ActionPolicy, CommandParser, TaskExecutor, SensitiveScreenGuard, NodeFinder, ControlCoordinator, ControlToolGateway, PhoneToolCatalog), conversation (ConversationViewModel, AiRuntime, ConversationEngine), UI (MessageFormatting)
+No Android instrumentation/UI test source set currently exists. A successful JVM unit-test run does not prove that the Accessibility service works on a physical phone.
 
-**Missing:**
-- No `androidTest` (instrumented/UI) source set — no Espresso or Compose UI tests.
-- `SettingsScreen`/`SettingsViewModel` have no unit tests.
-- `AnthropicProvider` has no dedicated tests.
+## Configure AI providers
 
-There are **no committed unit-test result XMLs** in the repo (`android/build/test-results/` is empty), so per-test pass/fail counts are not recorded in this checkout. The `test-milestone1-run.log` failure was an environment file-lock (`classes.jar` in use by another process), **not** a code or test failure.
+Launch OSMO and open Settings. Add a supported provider endpoint, API key, and model. API requests require internet access. Model availability, pricing, rate limits, and supported tool features depend on the provider.
 
----
+Do not commit API keys, local configuration containing secrets, signing credentials, or machine-specific SDK paths.
 
-## Debugging
+## Before submitting changes
 
-- Compiler warnings above are safe to ignore for now but should be cleaned up (parameter names + deprecated API).
-- `graphify-out/` is a generated knowledge-graph cache. After changing code, regenerate it per repo guidance (`graphify update .`) if the `graphify` CLI is available. Do not commit cache churn unless intended.
-- Sensitive operations (accessibility-driven taps) are guarded by `SensitiveScreenGuard`; test with ordinary screens first, never banking/financial/password screens.
+1. Keep changes scoped to the requested feature.
+2. Add or update unit tests for changed logic.
+3. Run the debug build.
+4. Run the JVM unit-test suite.
+5. Test Accessibility behavior on a physical device when changing the Android control layer.
+6. Update FEATURES.md if implementation status changes.
 
----
+## Current constraints
 
-## Code style & constraints (this phase)
-
-- **Do not** upgrade dependencies.
-- **Do not** refactor unrelated code.
-- **Do not** implement new AI features.
-- Keep Kotlin package `ai.osmo` consistent across main + test.
-- Keep resource names consistent (`osmo_*`).
-
----
-
-## Environment notes (this machine)
-
-- Windows 11, AMD Ryzen 5 5600GT (6C/12T), 15.4 GB RAM, AMD Radeon iGPU (512 MB VRAM), ~100 GB free C:, ~140 GB free D:.
-- CPU-only local development; heavier training → Kaggle free GPU (T4/P100, ~30 h/week, phone-verified).
-- `org.gradle.jvmargs=-Xmx2048m` set in `gradle.properties`.
+- Model inference is cloud-based; no local model runtime or offline AI mode exists.
+- Voice, speech output, image/camera input, audio understanding, and notification handling are not implemented.
+- Android behavior varies by device manufacturer and OS version.
