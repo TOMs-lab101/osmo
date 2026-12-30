@@ -2,7 +2,8 @@
 
 OSMO is an Android AI assistant that connects cloud AI models to a mobile interface and can carry out selected phone actions with the user's approval.
 
-**The model runs on a provider's servers.** OSMO is the Android client and action layer; it does not run an AI model locally and does not work offline.
+**in future we will try to implemnt small local models in it to make it work offline and localy also you can use your own locally hosted models in it 
+
 
 ## What it does today
 
