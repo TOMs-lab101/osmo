@@ -125,6 +125,28 @@ class TaskExecutor(
         PhoneTask.Submit -> simpleAction("Submit") { session.submitFocused() }
         PhoneTask.ClearText -> simpleAction("Clear text") { session.clearFocusedText() }
         is PhoneTask.WaitFor -> waitFor(task)
+        is PhoneTask.TapIndex -> tapIndex(task)
+    }
+
+    /** Fingerprint of the observable element list; indexes are only valid
+     *  against the exact observation that produced them. */
+    fun observationFingerprint(): String {
+        val summary = summarize(session.captureTree()) ?: return ""
+        return summary.elements.joinToString("|") { "${it.text}:${it.bounds}" }.hashCode().toString()
+    }
+
+    private fun tapIndex(task: PhoneTask.TapIndex): Outcome {
+        val tree = session.captureTree() ?: return Outcome.Failed("I cannot see the screen right now.")
+        val summary = summarize(tree) ?: return Outcome.Failed("I cannot see the screen right now.")
+        val fingerprint = summary.elements.joinToString("|") { "${it.text}:${it.bounds}" }.hashCode().toString()
+        if (fingerprint != task.fingerprint) {
+            return Outcome.Failed("The screen changed since that observation; element indexes are stale. Observe again.")
+        }
+        val element = summary.elements.getOrNull(task.index)
+            ?: return Outcome.Failed("No element at index ${task.index} in the latest observation.")
+        val label = element.text?.takeIf { it.isNotBlank() } ?: element.contentDescription
+            ?: return Outcome.Failed("Element ${task.index} has no label to tap.")
+        return findAndTap(PhoneTask.FindAndTap(label))
     }
 
     private fun longPress(task: PhoneTask.LongPress): Outcome {
@@ -342,6 +364,20 @@ class TaskExecutor(
             // complements NodeFinder's per-node guard.
             if (tree.packageName != null && tree.packageName == NodeFinder.SELF_PACKAGE) continue
             NodeFinder.findTapTarget(tree, label)?.let { return tree to it }
+        }
+        // Scroll-to-find: element may be below the fold (e.g. "Display" in
+        // Settings). Scroll down up to 5 times, re-observing after each
+        // scroll; stop early when the screen stops changing (end of list).
+        var lastSig = TreeSignature.of(session.captureTree())
+        repeat(5) {
+            if (!session.screenDown(screenHeightProvider())) return null
+            sleeper(settleMs)
+            val tree = session.captureTree() ?: return null
+            if (tree.packageName == NodeFinder.SELF_PACKAGE) return null
+            NodeFinder.findTapTarget(tree, label)?.let { return tree to it }
+            val sig = TreeSignature.of(tree)
+            if (sig == lastSig) return null
+            lastSig = sig
         }
         return null
     }
