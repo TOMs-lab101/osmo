@@ -640,6 +640,14 @@ class GeminiProvider(
         if (contentText.isNotEmpty()) {
             parts += buildJson { put("text", JsonValue.StringValue(contentText)) }
         }
+        message.content.filterIsInstance<MessageContent.Image>().forEach { image ->
+            parts += buildJson {
+                put("inlineData", buildJson {
+                    put("mimeType", JsonValue.StringValue(image.mimeType))
+                    put("data", JsonValue.StringValue(image.base64Data))
+                })
+            }
+        }
         message.toolCalls.forEach { call ->
             parts += buildJson {
                 put(
@@ -659,6 +667,7 @@ class GeminiProvider(
             when (part) {
                 is MessageContent.Text -> part.text
                 is MessageContent.Json -> WireJson.write(part.value)
+                is MessageContent.Image -> "[image attached]"
             }
         }
 
@@ -720,4 +729,5 @@ class GeminiProvider(
         private const val MAX_STREAM_BYTES = 64L * 1024 * 1024
     }
 }
+
 
