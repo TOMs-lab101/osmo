@@ -118,6 +118,19 @@ class TaskExecutor(
         is PhoneTask.Back -> simpleAction("Back") { session.goBack() }
         is PhoneTask.TypeText -> typeText(task)
         PhoneTask.ObserveScreen -> observeScreen()
+        is PhoneTask.Swipe -> swipe(task)
+    }
+
+    private fun swipe(task: PhoneTask.Swipe): Outcome {
+        val before = TreeSignature.of(session.captureTree())
+        val width = screenHeightProvider()
+        val ok = if (task.direction == SwipeDirection.LEFT) session.swipeLeft(width)
+        else session.swipeRight(width)
+        if (!ok) return Outcome.Failed("The swipe gesture could not be dispatched.")
+        sleeper(settleMs)
+        val after = TreeSignature.of(session.captureTree())
+        return if (after != before) Outcome.Success("Swiped ${task.direction.name.lowercase()}.")
+        else Outcome.NoVisibleChange("I swiped but I cannot see any visible change on screen.")
     }
 
     private fun observeScreen(): Outcome {
