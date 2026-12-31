@@ -70,17 +70,25 @@ import androidx.activity.compose.BackHandler
 fun OsmoApp(
     conversationViewModel: ConversationViewModel,
     settingsViewModel: SettingsViewModel,
+    history: ai.osmo.data.HistoryRepository? = null,
 ) {
-    OsmoTheme { OsmoScreen(conversationViewModel, settingsViewModel) }
+    OsmoTheme { OsmoScreen(conversationViewModel, settingsViewModel, history) }
 }
 
 @Composable
 private fun OsmoScreen(
     conversationViewModel: ConversationViewModel,
     settingsViewModel: SettingsViewModel,
+    history: ai.osmo.data.HistoryRepository? = null,
 ) {
     val state = conversationViewModel.uiState
     val showSettings = remember { mutableStateOf(false) }
+    val showHistory = remember { mutableStateOf(false) }
+    if (showHistory.value) {
+        BackHandler { showHistory.value = false }
+        HistoryScreen(history = history, onClose = { showHistory.value = false })
+        return
+    }
 
     // Full-screen switch: when Settings is open it is the only thing composed,
     // so nothing of the conversation leaks through. System back (and the
@@ -109,6 +117,7 @@ private fun OsmoScreen(
         ConversationHeader(
             modelLabel = conversationViewModel.selectedModel?.identity?.modelId?.value,
             onSettingsClick = { showSettings.value = true },
+            onHistoryClick = { showHistory.value = true },
         )
         ConversationArea(state.messages, Modifier.weight(1f))
         if (state.timeline.isNotEmpty() || state.isThinking) {
@@ -131,7 +140,7 @@ private fun OsmoScreen(
 }
 
 @Composable
-private fun ConversationHeader(modelLabel: String?, onSettingsClick: () -> Unit) {
+private fun ConversationHeader(modelLabel: String?, onSettingsClick: () -> Unit, onHistoryClick: () -> Unit = {}) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -156,6 +165,8 @@ private fun ConversationHeader(modelLabel: String?, onSettingsClick: () -> Unit)
             )
         }
         Spacer(Modifier.weight(1f))
+        Button(onClick = onHistoryClick) { Text("History", color = MaterialTheme.colorScheme.onSurface) }
+        Spacer(Modifier.width(8.dp))
         Button(
             onClick = onSettingsClick,
             modifier = Modifier.size(40.dp),
