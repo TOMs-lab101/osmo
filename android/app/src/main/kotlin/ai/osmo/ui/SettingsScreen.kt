@@ -141,6 +141,30 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(16.dp))
 
+            SectionLabel("Floating assistant")
+            Text(
+                "A small Osmo bubble over other apps. Tap to return to Osmo, long-press to dismiss. Needs display-over-apps permission.",
+                color = InkSecondary, fontSize = 13.sp,
+            )
+            Row {
+                TextButton(onClick = {
+                    if (android.provider.Settings.canDrawOverlays(context)) {
+                        context.startService(android.content.Intent(context, ai.osmo.ui.FloatingAssistantService::class.java))
+                    } else {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:" + context.packageName),
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                }) { Text("Show floating Osmo", color = SpiritTeal, fontSize = 13.sp) }
+                TextButton(onClick = {
+                    context.stopService(android.content.Intent(context, ai.osmo.ui.FloatingAssistantService::class.java))
+                }) { Text("Hide", color = InkSecondary, fontSize = 13.sp) }
+            }
+            Spacer(Modifier.height(16.dp))
+
             SectionLabel("Screen observation")
             Text(
                 "Accessibility first. Screenshots are a fallback and need your permission each session.",
