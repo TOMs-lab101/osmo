@@ -298,6 +298,9 @@ private fun ProviderCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            TextButton(onClick = { viewModel.editProvider(config.id) }) {
+                Text("Edit", color = SpiritTeal, fontSize = 12.sp)
+            }
             TextButton(onClick = { viewModel.testConnection(config.id) }) {
                 Text("Test connection", color = SpiritTeal, fontSize = 12.sp)
             }
