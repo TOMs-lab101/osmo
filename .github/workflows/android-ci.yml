@@ -88,17 +88,18 @@ jobs:
             adb wait-for-device
             adb shell getprop sys.boot_completed | grep -q 1
             echo "EMULATOR_BOOTED" | tee emulator-artifacts/stage.txt
-            cd android
-            ./gradlew :app:connectedDebugAndroidTest --no-parallel -Dorg.gradle.jvmargs="-Xmx2g"
+            ./android/gradlew -p android :app:connectedDebugAndroidTest --no-parallel -Dorg.gradle.jvmargs="-Xmx2g"
             echo "E2E_TESTS_PASSED" | tee -a ../emulator-artifacts/stage.txt
             adb logcat -d > ../emulator-artifacts/logcat.txt
             adb exec-out screencap -p > ../emulator-artifacts/final.png
       - name: Capture emulator failure evidence
         if: failure()
+        timeout-minutes: 2
         run: |
           mkdir -p emulator-artifacts
-          adb logcat -d > emulator-artifacts/logcat-failure.txt || true
-          adb exec-out screencap -p > emulator-artifacts/failure.png || true
+          timeout 30 adb logcat -d > emulator-artifacts/logcat-failure.txt || true
+          timeout 30 adb exec-out screencap -p > emulator-artifacts/failure.png || true
+          adb kill-server || true
           if [ ! -f emulator-artifacts/stage.txt ]; then
             echo "::error::EMULATOR STARTUP FAILURE"
           elif ! grep -q E2E_TESTS_PASSED emulator-artifacts/stage.txt; then
