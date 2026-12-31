@@ -128,6 +128,18 @@ class TaskExecutor(
         is PhoneTask.TapIndex -> tapIndex(task)
         is PhoneTask.TapSequence -> tapSequence(task)
         is PhoneTask.InspectScreen -> inspectScreen()
+        is PhoneTask.TapCoordinates -> tapCoordinates(task)
+    }
+
+    private fun tapCoordinates(task: PhoneTask.TapCoordinates): Outcome {
+        val age = System.currentTimeMillis() - task.capturedAtMs
+        if (age > 10_000) return Outcome.Failed("Screenshot is stale (${age}ms old); observe again before tapping.")
+        val before = TreeSignature.of(session.captureTree())
+        if (!session.tap(task.x, task.y)) return Outcome.Failed("Tap could not be dispatched.")
+        sleeper(settleMs)
+        val after = TreeSignature.of(session.captureTree())
+        return if (after != before) Outcome.Success("Tapped (${task.x}, ${task.y}) and the screen changed.")
+        else Outcome.NoVisibleChange("Tapped (${task.x}, ${task.y}) but no visible change.")
     }
 
     private fun inspectScreen(): Outcome {
