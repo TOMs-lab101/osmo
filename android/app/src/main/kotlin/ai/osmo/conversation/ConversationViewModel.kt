@@ -344,7 +344,13 @@ class ConversationViewModel(
             conversationId = conversationId,
             turnId = turnId,
             role = ProviderMessageRole.SYSTEM,
-            content = listOf(MessageContent.Text(PhoneToolCatalog.capabilityInstructions())),
+            content = listOf(MessageContent.Text(
+                PhoneToolCatalog.capabilityInstructions() + "\n" +
+                    ai.osmo.control.AutonomousAgentLoop.systemPrompt(
+                        engine.messages.lastOrNull { it.role == MessageRole.USER }?.text ?: "",
+                        coordinator?.taskMemory,
+                    )
+            )),
             createdAtEpochMillis = System.currentTimeMillis(),
         )
         return listOf(capabilityMessage) + engine.messages
