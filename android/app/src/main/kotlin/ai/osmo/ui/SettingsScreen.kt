@@ -124,6 +124,23 @@ fun SettingsScreen(
             // --------------------------------------------------------------
             // Provider form (add or edit)
             // --------------------------------------------------------------
+            SectionLabel("Permissions")
+            val accessibilityOn = ai.osmo.control.OsmoAccessibilityService.instance != null
+            Text(
+                if (accessibilityOn) "Phone control: on. Osmo can observe and operate the screen, with approval for sensitive actions."
+                else "Phone control: off. Enable Osmo in Accessibility settings so it can observe and operate the screen.",
+                color = InkSecondary, fontSize = 13.sp,
+            )
+            if (!accessibilityOn) {
+                TextButton(onClick = {
+                    context.startActivity(
+                        android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }) { Text("Open Accessibility settings", color = SpiritTeal, fontSize = 13.sp) }
+            }
+            Spacer(Modifier.height(16.dp))
+
             SectionLabel("Screen observation")
             Text(
                 "Accessibility first. Screenshots are a fallback and need your permission each session.",
