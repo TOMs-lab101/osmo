@@ -32,6 +32,12 @@ object PhoneToolCatalog {
         typeTextTool(),
         observeScreenTool(),
         swipeTool(),
+        longPressTool(),
+        recentsTool(),
+        notificationsTool(),
+        submitTool(),
+        clearTextTool(),
+        waitForTool(),
     )
 
     fun createRegistry(): ToolRegistry = ToolRegistry(createToolDefinitions())
@@ -200,6 +206,40 @@ object PhoneToolCatalog {
             required = setOf("text"),
         ),
     )
+
+    private fun longPressTool() = ToolDefinition(
+        name = "long_press",
+        description = "Long-presses the visible element with the given label (context menus). Ordinary labels run immediately; high-impact labels need approval.",
+        arguments = JsonSchema(JsonType.OBJECT, mapOf("label" to JsonSchema(JsonType.STRING, minLength = 1, maxLength = 200)), setOf("label")),
+    )
+
+    private fun recentsTool() = ToolDefinition(
+        name = "recents",
+        description = "Opens the recent-apps overview. Approval: not required.",
+        arguments = JsonSchema(type = JsonType.OBJECT, properties = emptyMap(), required = emptySet()),
+    )
+
+    private fun notificationsTool() = ToolDefinition(
+        name = "notifications",
+        description = "Opens the notification shade. Approval: not required.",
+        arguments = JsonSchema(type = JsonType.OBJECT, properties = emptyMap(), required = emptySet()),
+    )
+
+    private fun submitTool() = ToolDefinition(
+        name = "submit",
+        description = "Submits the focused field via its IME action (search/go/enter). Consequential: approval required.",
+        arguments = JsonSchema(type = JsonType.OBJECT, properties = emptyMap(), required = emptySet()),
+    )
+
+    private fun clearTextTool() = ToolDefinition(
+        name = "clear_text",
+        description = "Clears text in the focused field. Approval: not required.",
+        arguments = JsonSchema(type = JsonType.OBJECT, properties = emptyMap(), required = emptySet()),
+    )
+
+    private fun waitForTool() = ToolDefinition(
+        name = "wait_for",
+        description = "Waits up to 10 seconds for text to become visible, then reports whether it appeared. Read-only.",
+        arguments = JsonSchema(JsonType.OBJECT, mapOf("text" to JsonSchema(JsonType.STRING, minLength = 1, maxLength = 200)), setOf("text")),
+    )
 }
-
-
