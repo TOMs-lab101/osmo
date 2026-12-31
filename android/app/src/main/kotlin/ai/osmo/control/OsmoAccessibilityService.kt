@@ -198,6 +198,40 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
         return stroke { path -> path.moveTo(startX, y); path.lineTo(endX, y) }
     }
 
+    override fun longPress(x: Int, y: Int): Boolean {
+        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()); lineTo(x.toFloat(), y.toFloat() + 1f) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 600))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    override fun pressRecents(): Boolean = performGlobalAction(GLOBAL_ACTION_RECENTS)
+
+    override fun openNotifications(): Boolean = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+
+    override fun submitFocused(): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val target = findEditable(root) ?: return false
+        // API 30+ IME action; on older APIs fall back to Enter key event via
+        // ACTION_CLICK on the field's ime action is unavailable, so report
+        // honestly instead of faking submission.
+        return if (android.os.Build.VERSION.SDK_INT >= 30) {
+            target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        } else {
+            false
+        }
+    }
+
+    override fun clearFocusedText(): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val target = findEditable(root) ?: return false
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+        }
+        return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
     override fun goHome(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
 
     override fun goBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
