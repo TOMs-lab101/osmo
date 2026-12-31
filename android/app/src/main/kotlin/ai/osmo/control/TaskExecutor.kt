@@ -43,6 +43,70 @@ class TaskExecutor(
         data class NoVisibleChange(val detail: String) : Outcome()
     }
 
+    /** Structured result: outcome plus before/after observation evidence. */
+    data class VerifiedOutcome(
+        val outcome: Outcome,
+        val before: ScreenSummary?,
+        val after: ScreenSummary?,
+        val timeline: List<TimelineEvent>,
+    ) {
+        val verifiedSuccess: Boolean get() = outcome is Outcome.Success
+    }
+
+    /**
+     * Observe -> act -> verify with a live timeline. The underlying execute()
+     * already re-samples the tree and refuses to spin no-change as success;
+     * this wraps it with screen summaries so the agent/UI see evidence, and
+     * success is only ever reported from Outcome.Success.
+     */
+    fun executeVerified(
+        task: PhoneTask,
+        onEvent: (TimelineEvent) -> Unit = {},
+    ): VerifiedOutcome {
+        val timeline = mutableListOf<TimelineEvent>()
+        fun emit(state: ActionState, detail: String) {
+            val event = TimelineEvent(System.currentTimeMillis(), state, detail)
+            timeline += event
+            onEvent(event)
+        }
+        emit(ActionState.OBSERVING, "Reading current screen")
+        val before = summarize(session.captureTree())
+        emit(ActionState.ACTING, "Executing ${task.javaClass.simpleName}")
+        val outcome = execute(task)
+        emit(ActionState.VERIFYING, "Checking result on screen")
+        val after = summarize(session.captureTree())
+        when (outcome) {
+            is Outcome.Success -> emit(ActionState.COMPLETED, outcome.detail)
+            is Outcome.Failed -> emit(ActionState.FAILED, outcome.reason)
+            is Outcome.NoVisibleChange -> emit(ActionState.FAILED, outcome.detail)
+        }
+        return VerifiedOutcome(outcome, before, after, timeline.toList())
+    }
+
+    private fun summarize(root: UiNode?): ScreenSummary? {
+        root ?: return null
+        val elements = mutableListOf<ScreenElement>()
+        fun walk(node: UiNode) {
+            if (!node.password && elements.size < 120) {
+                val hasLabel = !node.text.isNullOrBlank() || !node.contentDescription.isNullOrBlank()
+                if (hasLabel || node.clickable || node.editable) {
+                    elements += ScreenElement(
+                        text = node.text,
+                        contentDescription = node.contentDescription,
+                        className = node.className,
+                        clickable = node.clickable,
+                        editable = node.editable,
+                        scrollable = false,
+                        bounds = node.bounds.toString(),
+                    )
+                }
+            }
+            node.children.forEach(::walk)
+        }
+        walk(root)
+        return ScreenSummary(root.packageName, null, elements, System.currentTimeMillis())
+    }
+
     fun execute(task: PhoneTask): Outcome = when (task) {
         is PhoneTask.OpenApp -> openApp(task)
         is PhoneTask.OpenSettings -> openSettings(task)
@@ -506,4 +570,5 @@ object TreeSignature {
         return (root.packageName ?: "") + "#" + of(root)
     }
 }
+
 
