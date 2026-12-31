@@ -278,6 +278,7 @@ class ControlCoordinator(
         PhoneTask.ClearText -> "clear the focused field"
         is PhoneTask.WaitFor -> "wait for \"${task.text}\""
         is PhoneTask.TapIndex -> "tap element ${task.index}"
+        is PhoneTask.TapSequence -> "tap ${task.labels.joinToString(" ")}"
     }
 
     private fun outcomeText(outcome: TaskExecutor.Outcome): String {
