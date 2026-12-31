@@ -90,7 +90,27 @@ fun OsmoApp(
             approvals = {
                 Column {
                     SectionHeader("Approvals", "Consequential actions wait for your permission")
-                    EmptyState("No pending approvals. When OSMO needs permission for a consequential action, it will appear in the conversation and here.")
+                    val pending = conversationViewModel.pendingApproval()
+                    if (pending == null) {
+                        EmptyState("No pending approvals.")
+                    } else {
+                        Text(
+                            "OSMO wants to: $pending",
+                            color = OsmoTokens.TextPrimary,
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                        )
+                        Row(Modifier.padding(20.dp)) {
+                            Button(onClick = {
+                                conversationViewModel.onDraftChange("approve")
+                                conversationViewModel.sendMessage()
+                            }) { Text("Approve") }
+                            Spacer(Modifier.width(12.dp))
+                            Button(onClick = {
+                                conversationViewModel.onDraftChange("deny")
+                                conversationViewModel.sendMessage()
+                            }) { Text("Deny") }
+                        }
+                    }
                 }
             },
             settings = {
