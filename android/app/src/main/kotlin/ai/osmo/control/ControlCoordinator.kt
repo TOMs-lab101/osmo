@@ -184,6 +184,17 @@ class ControlCoordinator(
      * [pending], and stops. [grantAll] is granted only by an explicit typed
      * "approve all" — never by anything in the user's command text.
      */
+    @Volatile var previousApp: String? = null
+        private set
+    @Volatile private var lastForeground: String? = null
+
+    /** Track foreground transitions so "return to previous app" is exact. */
+    fun noteForeground(pkg: String?) {
+        if (pkg == null || pkg == lastForeground) return
+        if (lastForeground != null) previousApp = lastForeground
+        lastForeground = pkg
+    }
+
     @Volatile var taskMemory: TaskMemory? = null
         private set
 
