@@ -303,7 +303,13 @@ class TaskExecutor(
             fg = session.currentForegroundApp()
             if (fg != null && fg != NodeFinder.SELF_PACKAGE) break
         }
-        val (matchedTree, target) = seekTarget(task.label)
+        var found = seekTarget(task.label)
+        if (found == null) {
+            // Recovery: an unexpected dialog/menu may cover the target.
+            session.pressBack(); sleeper(settleMs)
+            found = seekTarget(task.label)
+        }
+        val (matchedTree, target) = found
             ?: return Outcome.Failed(
                 "I looked for \"${task.label}\" on this screen but could not find anything tappable.",
             )
