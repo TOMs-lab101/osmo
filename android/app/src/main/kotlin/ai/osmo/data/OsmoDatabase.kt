@@ -95,10 +95,10 @@ interface TaskRunDao {
     @Insert
     suspend fun insert(run: TaskRunEntity): Long
 
-    @Query("UPDATE task_runs SET status = :status, detail = :detail, finishedAt = :finishedAt WHERE id = :id")
+    @Query("UPDATE task_runs SET status = :status, detail = :detail, finishedAt = :finishedAt WHERE id = :id AND status = 'RUNNING'")
     suspend fun finish(id: Long, status: String, detail: String?, finishedAt: Long?)
 
-    @Query("SELECT * FROM task_runs ORDER BY startedAt DESC LIMIT :limit")
+    @Query("SELECT * FROM task_runs ORDER BY startedAt DESC, id DESC LIMIT :limit")
     fun observeRecent(limit: Int = 100): Flow<List<TaskRunEntity>>
 }
 
