@@ -63,6 +63,8 @@ sealed interface MessageContent {
     data class Text(val text: String) : MessageContent
     /** Provider-neutral structured data (e.g. a JSON response block). */
     data class Json(val value: JsonValue) : MessageContent
+    /** Base64 image (screenshot/photo) for vision-capable models. */
+    data class Image(val base64Data: String, val mimeType: String = "image/jpeg") : MessageContent
 }
 
 enum class MessageRole { SYSTEM, USER, ASSISTANT, TOOL }
@@ -223,5 +225,6 @@ data class ProviderResponse(
     val usage: TokenUsage? = null,
     val finishReason: FinishReason = FinishReason.UNKNOWN,
 )
+
 
 
