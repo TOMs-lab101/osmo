@@ -126,6 +126,22 @@ class TaskExecutor(
         PhoneTask.ClearText -> simpleAction("Clear text") { session.clearFocusedText() }
         is PhoneTask.WaitFor -> waitFor(task)
         is PhoneTask.TapIndex -> tapIndex(task)
+        is PhoneTask.TapSequence -> tapSequence(task)
+    }
+
+    private fun tapSequence(task: PhoneTask.TapSequence): Outcome {
+        for (label in task.labels) {
+            val tree = session.captureTree()
+            val target = tree?.let { NodeFinder.findTapTarget(it, label) }
+                ?: return Outcome.Failed("I could not find \"$label\" to tap; sequence stopped.")
+            if (!session.tap(target.bounds.centerX, target.bounds.centerY)) {
+                return Outcome.Failed("Tap on \"$label\" could not be dispatched; sequence stopped.")
+            }
+            sleeper(300)
+        }
+        val after = session.captureTree()
+        return Outcome.Success("Tapped ${task.labels.joinToString(" ")}; screen now shows: " +
+            (summarize(after)?.elements?.mapNotNull { it.text }?.take(5)?.joinToString(", ") ?: "unknown"))
     }
 
     /** Fingerprint of the observable element list; indexes are only valid
