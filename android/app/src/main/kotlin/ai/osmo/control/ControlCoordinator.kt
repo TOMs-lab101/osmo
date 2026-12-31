@@ -261,6 +261,12 @@ class ControlCoordinator(
         is PhoneTask.TypeText -> "type \"${task.text}\""
         PhoneTask.ObserveScreen -> "look at the screen"
         is PhoneTask.Swipe -> "swipe ${task.direction.name.lowercase()}"
+        is PhoneTask.LongPress -> "long-press \"${task.label}\""
+        PhoneTask.Recents -> "open recent apps"
+        PhoneTask.Notifications -> "open notifications"
+        PhoneTask.Submit -> "submit the focused field"
+        PhoneTask.ClearText -> "clear the focused field"
+        is PhoneTask.WaitFor -> "wait for \"${task.text}\""
     }
 
     private fun outcomeText(outcome: TaskExecutor.Outcome): String {
