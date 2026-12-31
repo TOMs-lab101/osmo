@@ -94,4 +94,20 @@ class OsmoEndToEndTest {
             resultTexts >= 3,
         )
     }
+
+    @Test
+    fun openSettingsAndFindDisplay() {
+        submit("Open Settings and tap Display")
+        val saw = device.wait(Until.hasObject(By.textContains("Display")), 15_000)
+        assertTrue("Display settings not reached; foreground=${foregroundPackage()}", saw)
+    }
+
+    @Test
+    fun notificationsAndReturn() {
+        submit("notifications")
+        Thread.sleep(3_000)
+        device.pressBack()
+        Thread.sleep(2_000)
+        assertTrue("Did not return from notifications", foregroundPackage() == "ai.osmo")
+    }
 }
