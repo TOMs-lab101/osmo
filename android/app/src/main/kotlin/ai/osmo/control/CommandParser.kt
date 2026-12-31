@@ -75,6 +75,10 @@ object CommandParser {
         when {
             t.startsWith("scroll down") -> return PhoneTask.Scroll(ScrollDirection.DOWN)
             t.startsWith("scroll up") -> return PhoneTask.Scroll(ScrollDirection.UP)
+            t == "swipe left" -> return PhoneTask.Swipe(SwipeDirection.LEFT)
+            t == "swipe right" -> return PhoneTask.Swipe(SwipeDirection.RIGHT)
+            t == "what is on my screen?" || t == "what is on my screen" ||
+                t == "look at the screen" -> return PhoneTask.ObserveScreen
         }
 
         // "find <label> and tap" — trailing "and tap" is grammar, not label.
