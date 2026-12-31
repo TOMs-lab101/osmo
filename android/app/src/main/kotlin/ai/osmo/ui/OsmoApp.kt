@@ -9,6 +9,7 @@ import ai.osmo.ui.theme.OutlineDim
 import ai.osmo.ui.theme.SpiritTeal
 import ai.osmo.ui.theme.SurfaceGlass
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -110,26 +111,15 @@ private fun OsmoScreen(
             onSettingsClick = { showSettings.value = true },
         )
         ConversationArea(state.messages, Modifier.weight(1f))
-        if (state.timeline.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                state.timeline.takeLast(5).forEach { line ->
-                    Text(
-                        text = "› $line",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                    )
-                }
-            }
+        if (state.timeline.isNotEmpty() || state.isThinking) {
+            AgentActivityCard(
+                isWorking = state.isThinking,
+                lines = state.timeline.takeLast(5),
+                onStop = conversationViewModel::cancelActiveTurn,
+            )
         }
-        if (state.isThinking) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ProcessingIndicator(label = "Working")
-                Spacer(Modifier.weight(1f))
-                Button(onClick = conversationViewModel::cancelActiveTurn) { Text("Stop") }
-            }
+        if (state.messages.isEmpty() && !state.isThinking) {
+            QuickTaskChips(onPick = conversationViewModel::onDraftChange)
         }
         InputBar(
             draft = state.draft,
@@ -219,14 +209,14 @@ private fun EmptyConversation(modifier: Modifier = Modifier) {
         OsmoSpirit(modifier = Modifier.size(width = 76.dp, height = 94.dp), animated = false)
         Spacer(Modifier.height(18.dp))
         Text(
-            text = "A little space to think.",
+            text = "Give Osmo a task.",
             color = MaterialTheme.colorScheme.onSurface,
             fontSize = 20.sp,
             fontWeight = FontWeight.Medium,
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Ask anything, or give a phone task. Try: \"open settings\", \"go home\", \"scroll down\".",
+            text = "Osmo observes your screen, acts step by step, and verifies each action. Sensitive actions ask for your approval first.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 14.sp,
             lineHeight = 20.sp,
@@ -420,6 +410,73 @@ private fun InputBar(
             Text(
                 text = "Send",
                 color = Color(0xFF07110F),
+            )
+        }
+    }
+}
+
+
+/** Live agent activity: state, recent verified steps, persistent Stop. */
+@Composable
+private fun AgentActivityCard(isWorking: Boolean, lines: List<String>, onStop: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clip(shape)
+            .background(Color(0xFF10181F))
+            .border(1.dp, OutlineDim, shape)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(8.dp).clip(CircleShape)
+                    .background(if (isWorking) SpiritTeal else Color(0xFF71817F)),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (isWorking) "Osmo is working" else "Last activity",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.weight(1f))
+            if (isWorking) {
+                Button(onClick = onStop) { Text("Stop") }
+            }
+        }
+        lines.forEach { line ->
+            Text(
+                text = "› $line",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+        }
+    }
+}
+
+/** Real starter tasks; tapping fills the input so the user reviews before sending. */
+@Composable
+private fun QuickTaskChips(onPick: (String) -> Unit) {
+    val tasks = listOf("open settings", "go home", "scroll down", "what is on my screen?")
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        tasks.forEach { task ->
+            val shape = RoundedCornerShape(50)
+            Text(
+                text = task,
+                color = SpiritTeal,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .clip(shape)
+                    .border(1.dp, OutlineDim, shape)
+                    .background(Color(0xFF10181F))
+                    .clickable { onPick(task) }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
             )
         }
     }
