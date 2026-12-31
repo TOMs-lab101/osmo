@@ -15,7 +15,7 @@ package ai.osmo.control
  */
 object AutonomousAgentLoop {
 
-    const val MAX_STEPS = 25
+    const val MAX_STEPS = 30
 
     fun systemPrompt(goal: String, memory: TaskMemory?): String = buildString {
         appendLine("You are OSMO, an autonomous Android operator.")
