@@ -69,8 +69,13 @@ interface ConversationDao {
     @Query("SELECT * FROM conversations ORDER BY updatedAt DESC")
     fun observeConversations(): Flow<List<ConversationEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertConversation(conversation: ConversationEntity)
+    // IGNORE, never REPLACE: REPLACE deletes the row first, and the
+    // messages FK cascade would wipe the whole conversation history.
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertConversationIfAbsent(conversation: ConversationEntity)
+
+    @Query("UPDATE conversations SET updatedAt = :updatedAt WHERE id = :conversationId")
+    suspend fun touchConversation(conversationId: String, updatedAt: Long)
 
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY at ASC, id ASC")
     fun observeMessages(conversationId: String): Flow<List<MessageEntity>>
@@ -150,9 +155,10 @@ class HistoryRepository(private val db: OsmoDatabase) {
 
     suspend fun recordMessage(conversationId: String, message: Message) {
         val now = message.at
-        db.conversations().upsertConversation(
+        db.conversations().insertConversationIfAbsent(
             ConversationEntity(conversationId, "Chat", now, now),
         )
+        db.conversations().touchConversation(conversationId, now)
         db.conversations().upsertMessage(
             MessageEntity(message.id, conversationId, message.role.name, message.text, message.at),
         )
