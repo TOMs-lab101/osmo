@@ -40,3 +40,15 @@ class TaskMemory(val goal: String, val steps: List<String>) {
             "Remaining: ${remaining().joinToString(", ").ifEmpty { "none" }}." +
             (failedStep?.let { " Failed at: $it." } ?: "")
 }
+
+/** Detects execution loops: same screen fingerprint seen repeatedly with
+ *  no progress. */
+class LoopDetector(private val threshold: Int = 3) {
+    private val seen = mutableMapOf<String, Int>()
+    fun record(fingerprint: String): Boolean {
+        val count = (seen[fingerprint] ?: 0) + 1
+        seen[fingerprint] = count
+        return count >= threshold
+    }
+    fun reset() = seen.clear()
+}
