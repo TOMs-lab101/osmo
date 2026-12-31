@@ -147,6 +147,8 @@ class ConversationViewModel(
     private var turnToken = 0L
     private var activeTurn: TurnContext? = null
     private var activeTaskRunId: Long? = null
+    private var lastRequestText: String? = null
+    private var fallbackAttempted: Boolean = false
     private val conversationId = ConversationId("ui-chat")
 
     private inner class TurnContext(
@@ -241,8 +243,10 @@ class ConversationViewModel(
      * is cancelled and replaced first; partial output of the replaced turn
      * is kept visible.
      */
-    private fun startAiTurn(rawText: String) {
+    private fun startAiTurn(rawText: String, isFallback: Boolean = false) {
         replaceActiveTurn()
+        lastRequestText = rawText
+        if (!isFallback) fallbackAttempted = false
 
         val model = selectedModel
         if (model == null) {
@@ -427,6 +431,18 @@ class ConversationViewModel(
             }
             TurnTerminalStatus.FAILED -> {
                 engine.abortStreamingAgent(ctx.turnKey)
+                if (!fallbackAttempted && tryFallbackModel()) {
+                    fallbackAttempted = true
+                    val retryText = lastRequestText
+                    if (retryText != null) {
+                        engine.record(
+                            MessageRole.SYSTEM,
+                            "Provider failed. Switched to ${selectedModel?.identity?.modelId?.value} and retrying.",
+                        )?.let { syncMessages() }
+                        startAiTurn(retryText, isFallback = true)
+                        return
+                    }
+                }
                 val error = terminal.error
                 engine.record(
                     MessageRole.SYSTEM,
@@ -441,6 +457,43 @@ class ConversationViewModel(
                 )?.let { syncMessages() }
             }
         }
+    }
+
+    /**
+     * Router-driven fallback: builds registry entries from configured
+     * providers (default/manual models, tool support unknown unless the
+     * current model proved it) and selects a different compatible model.
+     * Returns false when no alternative exists; never downgrades silently.
+     */
+    private fun tryFallbackModel(): Boolean {
+        val shared = providerRuntime ?: return false
+        val current = selectedModel?.identity ?: return false
+        val entries = shared.configs().flatMap { config ->
+            val modelIds = listOfNotNull(config.defaultModel) + config.manualModels
+            modelIds.distinct().map { modelId ->
+                ai.osmo.routing.ModelRegistryEntry(
+                    identity = ai.osmo.provider.ModelIdentity(
+                        ai.osmo.provider.ProviderId(config.id),
+                        ai.osmo.provider.ModelId(modelId),
+                    ),
+                    // Tool support is unknown for configured models until
+                    // probed; do not claim it. Fallback is text-capable.
+                    capabilities = setOf(ai.osmo.routing.Capability.TEXT),
+                    supportsToolCalling = null,
+                    supportsStreaming = null,
+                )
+            }
+        }
+        val decision = ai.osmo.routing.ModelRouter.select(
+            entries,
+            ai.osmo.routing.RoutingRequest(
+                required = setOf(ai.osmo.routing.Capability.TEXT),
+            ),
+            failed = setOf(current),
+        )
+        val selected = (decision as? ai.osmo.routing.RoutingDecision.Selected)?.entry ?: return false
+        selectModel(ModelInfo(identity = selected.identity))
+        return true
     }
 
     /** Rebuilds the visible message list from the engine, hiding blank live drafts. */
