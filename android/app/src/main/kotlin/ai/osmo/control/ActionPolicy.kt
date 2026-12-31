@@ -31,6 +31,7 @@ object ActionPolicy {
         is PhoneTask.Back -> PolicyVerdict.GRANTED
         is PhoneTask.Scroll -> PolicyVerdict.GRANTED
         is PhoneTask.ObserveScreen -> PolicyVerdict.GRANTED
+        is PhoneTask.Swipe -> PolicyVerdict.GRANTED
 
         is PhoneTask.OpenApp -> {
             if (containsForbidden(task.appName)) PolicyVerdict.FORBIDDEN
