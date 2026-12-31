@@ -272,6 +272,27 @@ class ProviderRuntime(
         prefs.edit().putString(SELECTED_CONFIG_KEY, id).apply()
     }
 
+    // Selected model persistence (provider id + model id, no secrets).
+    fun selectModel(providerId: String, modelId: String) {
+        prefs.edit()
+            .putString(SELECTED_MODEL_PROVIDER_KEY, providerId)
+            .putString(SELECTED_MODEL_ID_KEY, modelId)
+            .apply()
+        if (configs().any { it.id == providerId }) selectConfigInternal(providerId)
+    }
+
+    /** Persisted (providerId, modelId), or null when unset/stale. */
+    fun selectedModel(): Pair<String, String>? {
+        val providerId = prefs.getString(SELECTED_MODEL_PROVIDER_KEY, null) ?: return null
+        val modelId = prefs.getString(SELECTED_MODEL_ID_KEY, null)?.takeIf { it.isNotBlank() } ?: return null
+        if (configs().none { it.id == providerId }) return null
+        return providerId to modelId
+    }
+
+    fun clearSelectedModel() {
+        prefs.edit().remove(SELECTED_MODEL_PROVIDER_KEY).remove(SELECTED_MODEL_ID_KEY).apply()
+    }
+
     fun hasCredential(id: String): Boolean = credentials.has(id)
 
     /**
@@ -341,6 +362,8 @@ class ProviderRuntime(
         internal const val STORE_NAME = "Osmo_provider_configs"
         private const val CONFIGS_KEY = "configs"
         private const val SELECTED_CONFIG_KEY = "selectedConfigId"
+        private const val SELECTED_MODEL_PROVIDER_KEY = "selectedModelProviderId"
+        private const val SELECTED_MODEL_ID_KEY = "selectedModelId"
         private const val ID_FIELD = "id"
         private const val DISPLAY_NAME_FIELD = "displayName"
         private const val API_BASE_URL_FIELD = "apiBaseUrl"
@@ -368,4 +391,5 @@ class ProviderRuntime(
             .ifBlank { "provider" }
     }
 }
+
 
