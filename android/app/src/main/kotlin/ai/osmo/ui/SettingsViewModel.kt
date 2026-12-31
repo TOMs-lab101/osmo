@@ -237,6 +237,17 @@ class SettingsViewModel(
 
     fun onDefaultModelChange(value: String) = update { it.copy(defaultModelText = value) }
 
+    /** Fills the add-provider form from a known endpoint preset. Key is never touched. */
+    fun applyPreset(preset: ai.osmo.routing.ProviderPreset) = update {
+        it.copy(
+            editingProviderId = null,
+            nameText = preset.displayName,
+            baseUrlText = preset.baseUrl,
+            protocol = ApiProtocol.OPENAI_COMPATIBLE,
+            formError = null,
+        )
+    }
+
     /**
      * Accepts the API key text. The passed string is only ever copied into a
      * CharArray at submit time; it is never logged and never echoed back.
@@ -379,4 +390,5 @@ class SettingsViewModel(
         super.onCleared()
     }
 }
+
 
