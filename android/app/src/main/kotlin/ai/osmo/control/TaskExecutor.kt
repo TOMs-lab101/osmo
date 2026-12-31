@@ -329,8 +329,13 @@ class TaskExecutor(
         }
         var found = seekTarget(task.label)
         if (found == null) {
-            // Recovery: an unexpected dialog/menu may cover the target.
-            session.pressBack(); sleeper(settleMs)
+            // Recovery based on screen state, not blind Back: dialogs get
+            // Back once; loading screens get a wait; otherwise fail honest.
+            when (ScreenStateDetector.detect(session.captureTree())) {
+                ScreenState.DIALOG -> { session.pressBack(); sleeper(settleMs) }
+                ScreenState.LOADING -> sleeper(settleMs * 3)
+                else -> {}
+            }
             found = seekTarget(task.label)
         }
         val (matchedTree, target) = found
