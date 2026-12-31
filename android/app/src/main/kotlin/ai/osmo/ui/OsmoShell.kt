@@ -104,3 +104,22 @@ fun EmptyState(message: String) {
         Text(message, color = OsmoTokens.TextSecondary, fontSize = 15.sp)
     }
 }
+
+/** Live assistant status pill: idle / thinking / executing / approval. */
+@Composable
+fun StatusPill(label: String, active: Boolean) {
+    Row(
+        Modifier.clip(RoundedCornerShape(999.dp))
+            .background(OsmoTokens.SurfaceRaised)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.clip(RoundedCornerShape(999.dp))
+                .background(if (active) OsmoTokens.Accent else OsmoTokens.TextSecondary)
+                .padding(4.dp)
+        )
+        Text(label, color = OsmoTokens.TextPrimary, fontSize = 13.sp,
+            modifier = Modifier.padding(start = 8.dp))
+    }
+}
