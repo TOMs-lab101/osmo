@@ -71,6 +71,7 @@ class ConversationViewModel(
     private val providerRuntime: ProviderRuntime? = null,
     /** Injectable P0 tool execution gateway; defaults to the control-layer bridge. */
     private val toolExecutionGateway: ToolExecutionGateway? = null,
+    private val history: ai.osmo.data.HistoryRepository? = null,
 ) : ViewModel() {
 
     /**
@@ -103,6 +104,15 @@ class ConversationViewModel(
         private set
 
     init {
+        history?.let { repo ->
+            uiScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val restored = repo.loadMessages(HISTORY_CONVERSATION_ID)
+                if (restored.isNotEmpty() && engine.messages.isEmpty()) {
+                    engine.restore(restored)
+                    syncMessages()
+                }
+            }
+        }
         providerRuntime?.let { shared ->
             uiScope.launch {
                 shared.version.collect {
@@ -136,6 +146,7 @@ class ConversationViewModel(
     /** Monotonic guard token; every launched turn carries its own value. */
     private var turnToken = 0L
     private var activeTurn: TurnContext? = null
+    private var activeTaskRunId: Long? = null
     private val conversationId = ConversationId("ui-chat")
 
     private inner class TurnContext(
@@ -246,6 +257,20 @@ class ConversationViewModel(
             return
         }
 
+        // Capability validation: a model known not to support tool calling
+        // must never be given phone-operator tasks silently.
+        if (model.supportsTools == false) {
+            engine.recordUser(rawText)
+            engine.record(
+                MessageRole.SYSTEM,
+                "The selected model does not support tool calling, so it cannot operate the phone. " +
+                    "Pick a tool-capable model in Settings for agent tasks.",
+            )
+            syncMessages()
+            uiStateData = uiState.copy(draft = "")
+            return
+        }
+
         val userMessage = engine.recordUser(rawText) ?: return
         val turnKey = userMessage.id
         syncMessages()
@@ -265,6 +290,11 @@ class ConversationViewModel(
         )
 
         activeTurn = turnContext
+        history?.let { repo ->
+            uiScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                activeTaskRunId = repo.startTask(rawText, model.identity.providerId.value, model.identity.modelId.value)
+            }
+        }
         val turnJob = uiScope.launch {
             try {
                 runtime.runTurn(request, terminalObserver = { terminal ->
@@ -370,6 +400,15 @@ class ConversationViewModel(
         }
         activeTurn = null
         uiStateData = uiState.copy(isThinking = false)
+        history?.let { repo ->
+            val runId = activeTaskRunId
+            activeTaskRunId = null
+            if (runId != null) {
+                uiScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    repo.finishTask(runId, terminal.status.name, terminal.error?.message)
+                }
+            }
+        }
         when (terminal.status) {
             TurnTerminalStatus.COMPLETED -> {
                 engine.finalizeStreamingAgent(ctx.turnKey, null)?.let { syncMessages() }
@@ -406,9 +445,15 @@ class ConversationViewModel(
 
     /** Rebuilds the visible message list from the engine, hiding blank live drafts. */
     private fun syncMessages() {
-        uiStateData = uiState.copy(
-            messages = engine.messages.filterNot { it.role == MessageRole.AGENT && it.text.isBlank() },
-        )
+        val visible = engine.messages.filterNot { it.role == MessageRole.AGENT && it.text.isBlank() }
+        uiStateData = uiState.copy(messages = visible)
+        // Persist off the UI thread; upserts are idempotent by message id.
+        history?.let { repo ->
+            val snapshot = visible
+            uiScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                snapshot.forEach { repo.recordMessage(HISTORY_CONVERSATION_ID, it) }
+            }
+        }
     }
 
     // ------------------------------------------------------------- phone path (unchanged)
@@ -423,7 +468,8 @@ class ConversationViewModel(
                 engine.record(MessageRole.AGENT, msg)?.let { add(it) }
             }
         }
-        uiStateData = uiState.copy(draft = "", messages = uiState.messages + added)
+        uiStateData = uiState.copy(draft = "")
+        syncMessages()
     }
 
     private fun accessibilityDisabledMessage(): String =
@@ -467,6 +513,7 @@ class ConversationViewModel(
     }
 
     companion object {
+        const val HISTORY_CONVERSATION_ID = "main"
         const val NO_MODEL_SELECTED_NOTICE =
             "I heard you, but no AI model is selected yet — so there is nothing that can answer. " +
                 "Connect a provider and pick a model, then ask again."
