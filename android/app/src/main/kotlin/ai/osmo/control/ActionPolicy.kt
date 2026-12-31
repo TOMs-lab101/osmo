@@ -34,7 +34,7 @@ object ActionPolicy {
         is PhoneTask.Swipe -> PolicyVerdict.GRANTED
         PhoneTask.Recents -> PolicyVerdict.GRANTED
         PhoneTask.Notifications -> PolicyVerdict.GRANTED
-        PhoneTask.Submit -> PolicyVerdict.NEEDS_APPROVAL
+        PhoneTask.Submit -> PolicyVerdict.GRANTED // IME search/enter is routine navigation
         PhoneTask.ClearText -> PolicyVerdict.GRANTED
         is PhoneTask.WaitFor -> PolicyVerdict.GRANTED
         is PhoneTask.TapIndex -> PolicyVerdict.GRANTED
