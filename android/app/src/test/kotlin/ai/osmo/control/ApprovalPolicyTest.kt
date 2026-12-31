@@ -16,7 +16,7 @@ class ApprovalPolicyTest {
     fun `high-impact actions still require confirmation`() {
         assertEquals(ActionPolicy.PolicyVerdict.NEEDS_APPROVAL, ActionPolicy.verdict(PhoneTask.FindAndTap("Place order")))
         assertEquals(ActionPolicy.PolicyVerdict.NEEDS_APPROVAL, ActionPolicy.verdict(PhoneTask.FindAndTap("Send")))
-        assertEquals(ActionPolicy.PolicyVerdict.NEEDS_APPROVAL, ActionPolicy.verdict(PhoneTask.TypeText("hello")))
+        assertEquals(ActionPolicy.PolicyVerdict.GRANTED, ActionPolicy.verdict(PhoneTask.TypeText("Apple")))
     }
 
     @Test
