@@ -167,10 +167,7 @@ private fun ConversationHeader(modelLabel: String?, onSettingsClick: () -> Unit,
         Spacer(Modifier.weight(1f))
         Button(onClick = onHistoryClick) { Text("History", color = MaterialTheme.colorScheme.onSurface) }
         Spacer(Modifier.width(8.dp))
-        Button(
-            onClick = onSettingsClick,
-            modifier = Modifier.size(40.dp),
-        ) {
+        Button(onClick = onSettingsClick) {
             Text(
                 text = "Settings",
                 color = MaterialTheme.colorScheme.onSurface,
