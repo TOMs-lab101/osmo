@@ -184,6 +184,8 @@ class ControlCoordinator(
      * [pending], and stops. [grantAll] is granted only by an explicit typed
      * "approve all" — never by anything in the user's command text.
      */
+    val executionLog = ExecutionLog()
+
     @Volatile var previousApp: String? = null
         private set
     @Volatile private var lastForeground: String? = null
@@ -212,6 +214,8 @@ class ControlCoordinator(
                     // Multi-step: fresh observation happens inside each
                     // verified execution; a failed step stops the sequence
                     // instead of blindly continuing on a wrong screen.
+                    executionLog.record("action", describe(task))
+                    executionLog.record("verify", lastVerified?.outcome?.javaClass?.simpleName ?: "unknown")
                     if (lastVerified?.outcome is TaskExecutor.Outcome.Failed) memory.markFailed(describe(task))
                     else memory.markCompleted(describe(task))
                     if (lastVerified?.outcome is TaskExecutor.Outcome.Failed && index < tasks.size - 1) {
