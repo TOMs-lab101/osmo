@@ -42,7 +42,15 @@ object CommandParser {
                     return if (app.equals("google", true) || app.equals("chrome", true)) {
                         listOf(PhoneTask.WebSearch(query))
                     } else {
-                        listOf(PhoneTask.OpenApp(app), PhoneTask.WebSearch("$query site:${app.lowercase()}.com"))
+                        // In-app search: open app, tap its Search control,
+                        // type query, submit — real UI interaction, never
+                        // a web-search URL substitute.
+                        listOf(
+                            PhoneTask.OpenApp(app),
+                            PhoneTask.FindAndTap("Search"),
+                            PhoneTask.TypeText(query),
+                            PhoneTask.Submit,
+                        )
                     }
                 }
             }
@@ -52,7 +60,12 @@ object CommandParser {
                 val where = match.groupValues[1].trim()
                 val query = match.groupValues[2].trim()
                 if (where.equals("google", true)) return listOf(PhoneTask.WebSearch(query))
-                return listOf(PhoneTask.OpenApp(where), PhoneTask.WebSearch("$query site:${where.lowercase()}.com"))
+                return listOf(
+                    PhoneTask.OpenApp(where),
+                    PhoneTask.FindAndTap("Search"),
+                    PhoneTask.TypeText(query),
+                    PhoneTask.Submit,
+                )
             }
 
         val chunks = text.split(Regex("\\s+and\\s+", RegexOption.IGNORE_CASE))
