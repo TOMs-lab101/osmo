@@ -111,6 +111,11 @@ class ControlToolGateway(
         "submit" -> PhoneTask.Submit
         "clear_text" -> PhoneTask.ClearText
         "wait_for" -> call.arguments.fields["text"]?.stringValue()?.let { PhoneTask.WaitFor(it) }
+        "tap_index" -> {
+            val index = call.arguments.fields["index"]?.let { (it as? JsonValue.NumberValue)?.value?.toInt() }
+            val fp = call.arguments.fields["fingerprint"]?.stringValue()
+            if (index != null && fp != null) PhoneTask.TapIndex(index, fp) else null
+        }
         else -> null
     }
 
@@ -133,6 +138,7 @@ class ControlToolGateway(
         PhoneTask.Submit -> "submit"
         PhoneTask.ClearText -> "clear text"
         is PhoneTask.WaitFor -> "wait for ${task.text}"
+        is PhoneTask.TapIndex -> "tap element ${task.index}"
     }
 
     private fun refusalMessage(task: PhoneTask): String = when (task) {
@@ -153,6 +159,7 @@ class ControlToolGateway(
         PhoneTask.Submit -> "I can't submit that."
         PhoneTask.ClearText -> "I can't clear that field."
         is PhoneTask.WaitFor -> "I can't wait for that."
+        is PhoneTask.TapIndex -> "I can't tap that element."
     }
 
     private fun JsonValue?.stringValue(): String? = when (this) {
