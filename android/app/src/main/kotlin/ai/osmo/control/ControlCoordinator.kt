@@ -43,6 +43,10 @@ class ControlCoordinator(
 
     private var pending: PendingRun? = null
 
+    /** Description of the step waiting for approval, for the Approvals UI. */
+    @Synchronized
+    fun pendingApprovalDescription(): String? = pending?.let { describe(it.task) }
+
     /** What the coordinator wants appended to the conversation. */
     data class Turn(
         /** False when this text was NOT a phone command; caller answers with the honest no-provider notice. */
