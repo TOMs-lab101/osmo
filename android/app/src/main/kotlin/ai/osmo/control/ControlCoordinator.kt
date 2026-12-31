@@ -17,7 +17,7 @@ package ai.osmo.control
 class ControlCoordinator(
     private val session: ScreenSession,
     private val screenHeightProvider: () -> Int,
-    private val sleeper: (Long) -> Unit = { ms -> if (ms > 0) Thread.sleep(ms) },
+    private val sleeper: (Long) -> Unit = { ms -> if (ms > 0) try { Thread.sleep(ms) } catch (_: InterruptedException) { Thread.currentThread().interrupt() } },
     /** Injectable clock so approval TTL behavior is testable on the JVM.
      *  Default is a monotonic millisecond clock: wall-clock changes (user
      *  changing the system time) must not extend an approval's lifetime. */
