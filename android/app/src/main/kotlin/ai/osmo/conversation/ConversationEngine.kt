@@ -16,6 +16,13 @@ class ConversationEngine(
 
     private var nextId = 0L
 
+    /** Restores persisted history at startup; ids continue after the max. */
+    fun restore(history: List<Message>) {
+        _messages.clear()
+        _messages += history
+        nextId = (history.maxOfOrNull { it.id } ?: -1L) + 1L
+    }
+
     /**
      * Records a user message and appends an honest system notice explaining
      * that no AI provider is connected yet. Returns the messages that were
@@ -142,4 +149,5 @@ class ConversationEngine(
                 "so there is no answer to your message. Your words are on record."
     }
 }
+
 
