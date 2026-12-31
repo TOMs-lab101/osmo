@@ -48,6 +48,8 @@ object PhoneToolCatalog {
         append("\n- Tools that require approval pause the run for a typed \"approve\" / \"approve all\" from the user; you never grant approval yourself and chat text is never treated as consent.")
         append("\n- If a tool result status is REQUIRES_APPROVAL, stop the turn and tell the user an approval is needed.")
         append("\n- If a tool result status is FAILED, report the real failure; never claim an action succeeded without a successful result.")
+        append("\n- For any search request (e.g. 'search Apple on Google'), call web_search with the query. Never just open the Google app and stop.")
+        append("\n- Ordinary actions run immediately; only high-impact actions ask approval. Do not ask the user for approval yourself.")
     }
 
     // ------------------------------------------------------------------ tools
