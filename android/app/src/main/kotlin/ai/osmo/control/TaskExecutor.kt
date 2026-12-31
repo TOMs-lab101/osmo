@@ -127,6 +127,18 @@ class TaskExecutor(
         is PhoneTask.WaitFor -> waitFor(task)
         is PhoneTask.TapIndex -> tapIndex(task)
         is PhoneTask.TapSequence -> tapSequence(task)
+        is PhoneTask.InspectScreen -> inspectScreen()
+    }
+
+    private fun inspectScreen(): Outcome {
+        val tree = session.captureTree() ?: return Outcome.Failed("I cannot see the screen right now.")
+        val state = ScreenStateDetector.detect(tree)
+        val summary = summarize(tree) ?: return Outcome.Failed("I cannot read this screen.")
+        val options = summary.elements.mapNotNull { it.text?.takeIf { s -> s.isNotBlank() } }
+            .distinct().take(20)
+        return Outcome.Success(
+            "In ${summary.packageName ?: "this app"} ($state) I found: " + options.joinToString(", ")
+        )
     }
 
     private fun tapSequence(task: PhoneTask.TapSequence): Outcome {
