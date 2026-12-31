@@ -147,6 +147,7 @@ data class ModelInfo(
     val contextTokens: Long? = null,
     val supportsTools: Boolean? = null,
     val supportsStreaming: Boolean? = null,
+    val supportsVision: Boolean? = null,
 ) {
     init {
         require(contextTokens == null || contextTokens > 0)
