@@ -129,4 +129,18 @@ class OsmoEndToEndTest {
         val back = device.wait(Until.hasObject(By.pkg("ai.osmo")), 10_000)
         assertTrue("Did not return to OSMO", back)
     }
+
+    @Test
+    fun crossAppSettingsThenCalculator() {
+        submit("Open Settings and tap Display")
+        assertTrue(device.wait(Until.hasObject(By.textContains("Display")), 15_000))
+        device.pressHome(); Thread.sleep(1_000)
+        val intent = device.context.packageManager.getLaunchIntentForPackage("ai.osmo")
+        device.context.startActivity(intent)
+        device.wait(Until.hasObject(By.pkg("ai.osmo")), 10_000)
+        submit("Open Calculator and calculate 245 x 18")
+        val saw = device.wait(Until.hasObject(By.textContains("4,410")), 20_000) ||
+            device.wait(Until.hasObject(By.textContains("4410")), 5_000)
+        assertTrue("Cross-app calculator result not shown", saw)
+    }
 }
