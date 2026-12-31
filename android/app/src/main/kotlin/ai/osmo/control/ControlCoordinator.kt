@@ -220,9 +220,18 @@ class ControlCoordinator(
         return messages
     }
 
+    /** Last verified execution evidence, for UI/agent inspection. */
+    @Volatile
+    var lastVerified: TaskExecutor.VerifiedOutcome? = null
+        private set
+
     private fun runTask(task: PhoneTask): TaskExecutor.Outcome? =
         try {
-            executor.execute(task)
+            // Every phone action goes through observe-act-verify; success
+            // is only ever the verified outcome, with evidence retained.
+            val verified = executor.executeVerified(task)
+            lastVerified = verified
+            verified.outcome
         } catch (t: Throwable) {
             null
         }
@@ -250,12 +259,25 @@ class ControlCoordinator(
         PhoneTask.Home -> "go home"
         PhoneTask.Back -> "go back"
         is PhoneTask.TypeText -> "type \"${task.text}\""
+        PhoneTask.ObserveScreen -> "look at the screen"
     }
 
-    private fun outcomeText(outcome: TaskExecutor.Outcome): String = when (outcome) {
-        is TaskExecutor.Outcome.Success -> outcome.detail
-        is TaskExecutor.Outcome.NoVisibleChange -> outcome.detail
-        is TaskExecutor.Outcome.Failed -> outcome.reason
+    private fun outcomeText(outcome: TaskExecutor.Outcome): String {
+        val base = when (outcome) {
+            is TaskExecutor.Outcome.Success -> outcome.detail
+            is TaskExecutor.Outcome.NoVisibleChange -> outcome.detail
+            is TaskExecutor.Outcome.Failed -> outcome.reason
+        }
+        val evidence = lastVerified?.let { verified ->
+            val beforeApp = verified.before?.packageName ?: "unknown"
+            val afterApp = verified.after?.packageName ?: "unknown"
+            val visible = verified.after?.elements
+                ?.mapNotNull { it.text?.takeIf { text -> text.isNotBlank() } }
+                ?.take(5)?.joinToString(", ")
+            " [verified: $beforeApp -> $afterApp" +
+                (if (visible.isNullOrBlank()) "]" else "; now visible: $visible]")
+        } ?: ""
+        return base + evidence
     }
 
     override fun close() {
@@ -278,4 +300,5 @@ class ControlCoordinator(
         private const val PLEASE_RESEND = "Please send it again."
     }
 }
+
 
