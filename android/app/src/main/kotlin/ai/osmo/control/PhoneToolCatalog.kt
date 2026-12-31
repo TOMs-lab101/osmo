@@ -30,6 +30,7 @@ object PhoneToolCatalog {
         homeTool(),
         backTool(),
         typeTextTool(),
+        observeScreenTool(),
     )
 
     fun createRegistry(): ToolRegistry = ToolRegistry(createToolDefinitions())
@@ -162,6 +163,15 @@ object PhoneToolCatalog {
     )
 
     /** Types into the focused input field; always needs approval. */
+    /** Read-only observation so the agent plans from real screen state. */
+    private fun observeScreenTool() = ToolDefinition(
+        name = "observe_screen",
+        description = "Reads the current screen: foreground app and visible text/elements. " +
+            "Read-only, no side effect, approval not required. Call this before acting " +
+            "and after actions to verify results instead of assuming success.",
+        arguments = JsonSchema(type = JsonType.OBJECT, properties = emptyMap(), required = emptySet()),
+    )
+
     private fun typeTextTool() = ToolDefinition(
         name = "type_text",
         description = "Types text into the currently focused text input field on the screen. " +
@@ -175,4 +185,5 @@ object PhoneToolCatalog {
         ),
     )
 }
+
 
