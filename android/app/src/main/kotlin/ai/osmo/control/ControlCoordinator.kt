@@ -184,8 +184,13 @@ class ControlCoordinator(
      * [pending], and stops. [grantAll] is granted only by an explicit typed
      * "approve all" — never by anything in the user's command text.
      */
+    @Volatile var taskMemory: TaskMemory? = null
+        private set
+
     private fun runTasks(tasks: List<PhoneTask>, grantAll: Boolean): List<String> {
         val messages = mutableListOf<String>()
+        val memory = TaskMemory(tasks.joinToString(" then ") { describe(it) }, tasks.map { describe(it) })
+        taskMemory = memory
         for ((index, task) in tasks.withIndex()) {
             val verdict = ActionPolicy.verdict(task)
             when {
@@ -196,6 +201,8 @@ class ControlCoordinator(
                     // Multi-step: fresh observation happens inside each
                     // verified execution; a failed step stops the sequence
                     // instead of blindly continuing on a wrong screen.
+                    if (lastVerified?.outcome is TaskExecutor.Outcome.Failed) memory.markFailed(describe(task))
+                    else memory.markCompleted(describe(task))
                     if (lastVerified?.outcome is TaskExecutor.Outcome.Failed && index < tasks.size - 1) {
                         messages += "Stopped here because that step failed; remaining steps were not run."
                         return messages
