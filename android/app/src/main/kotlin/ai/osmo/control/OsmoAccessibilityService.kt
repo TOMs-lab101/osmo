@@ -45,6 +45,15 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
     var lastChangedPackage: String? = null
         private set
 
+    /** Monotonic counter; same-app content changes increment it too. */
+    @Volatile
+    var screenChangeCount: Long = 0L
+        private set
+
+    @Volatile
+    var lastChangedClass: String? = null
+        private set
+
     override fun onAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent?) {
         // Event-driven change signal only; no tree caching, no screenshots.
         if (event == null) return
@@ -54,6 +63,8 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
         ) {
             lastScreenChangeAtMs = System.currentTimeMillis()
             lastChangedPackage = event.packageName?.toString()
+            screenChangeCount++
+            lastChangedClass = event.className?.toString()
         }
     }
 
