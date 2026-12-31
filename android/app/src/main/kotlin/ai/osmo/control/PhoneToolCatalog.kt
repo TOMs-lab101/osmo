@@ -31,6 +31,7 @@ object PhoneToolCatalog {
         backTool(),
         typeTextTool(),
         observeScreenTool(),
+        swipeTool(),
     )
 
     fun createRegistry(): ToolRegistry = ToolRegistry(createToolDefinitions())
@@ -170,6 +171,19 @@ object PhoneToolCatalog {
             "Read-only, no side effect, approval not required. Call this before acting " +
             "and after actions to verify results instead of assuming success.",
         arguments = JsonSchema(type = JsonType.OBJECT, properties = emptyMap(), required = emptySet()),
+    )
+
+    private fun swipeTool() = ToolDefinition(
+        name = "swipe",
+        description = "Swipes left or right on the screen (for tabs, galleries, dismissing cards). " +
+            "Approval: not required; result is verified against the screen afterwards.",
+        arguments = JsonSchema(
+            type = JsonType.OBJECT,
+            properties = mapOf(
+                "direction" to JsonSchema(JsonType.STRING, minLength = 4, maxLength = 5),
+            ),
+            required = setOf("direction"),
+        ),
     )
 
     private fun typeTextTool() = ToolDefinition(
