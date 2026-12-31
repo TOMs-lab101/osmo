@@ -26,6 +26,8 @@ sealed class PhoneTask {
      * messages to other people without explicit approval downstream.
      */
     data class TypeText(val text: String) : PhoneTask()
+    /** Read-only screen observation: visible text/elements, no side effect. */
+    data object ObserveScreen : PhoneTask()
 }
 
 enum class ScrollDirection { UP, DOWN }
@@ -47,4 +49,5 @@ fun normalizeSearchQuery(raw: String): String {
     }
     return q
 }
+
 
