@@ -36,8 +36,25 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
      * events need no bookkeeping — the tree is re-read fresh before every
      * action and after every action for verification.
      */
+    /** Last meaningful screen change (window/content), for cheap change detection. */
+    @Volatile
+    var lastScreenChangeAtMs: Long = 0L
+        private set
+
+    @Volatile
+    var lastChangedPackage: String? = null
+        private set
+
     override fun onAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent?) {
-        // Intentionally empty: nothing is cached from events.
+        // Event-driven change signal only; no tree caching, no screenshots.
+        if (event == null) return
+        val type = event.eventType
+        if (type == android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            type == android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        ) {
+            lastScreenChangeAtMs = System.currentTimeMillis()
+            lastChangedPackage = event.packageName?.toString()
+        }
     }
 
     override fun onInterrupt() {
@@ -152,6 +169,22 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
             path.moveTo(x, startY)
             path.lineTo(x, endY)
         }
+    }
+
+    override fun swipeLeft(distancePx: Int): Boolean {
+        val metrics = resources.displayMetrics
+        val y = metrics.heightPixels / 2f
+        val startX = metrics.widthPixels * 0.8f
+        val endX = (startX - distancePx).coerceAtLeast(metrics.widthPixels * 0.15f)
+        return stroke { path -> path.moveTo(startX, y); path.lineTo(endX, y) }
+    }
+
+    override fun swipeRight(distancePx: Int): Boolean {
+        val metrics = resources.displayMetrics
+        val y = metrics.heightPixels / 2f
+        val startX = metrics.widthPixels * 0.2f
+        val endX = (startX + distancePx).coerceAtMost(metrics.widthPixels * 0.85f)
+        return stroke { path -> path.moveTo(startX, y); path.lineTo(endX, y) }
     }
 
     override fun goHome(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
