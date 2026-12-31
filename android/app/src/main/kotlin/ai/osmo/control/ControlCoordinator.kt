@@ -185,6 +185,9 @@ class ControlCoordinator(
      * "approve all" — never by anything in the user's command text.
      */
     val executionLog = ExecutionLog()
+    @Volatile var cancelled: Boolean = false
+        private set
+    fun cancel() { cancelled = true; executionLog.record("cancel", "task cancelled by user") }
 
     @Volatile var previousApp: String? = null
         private set
@@ -204,7 +207,9 @@ class ControlCoordinator(
         val messages = mutableListOf<String>()
         val memory = TaskMemory(tasks.joinToString(" then ") { describe(it) }, tasks.map { describe(it) })
         taskMemory = memory
+        cancelled = false
         for ((index, task) in tasks.withIndex()) {
+            if (cancelled) { messages += "Stopped. Remaining steps were not run."; return messages }
             val verdict = ActionPolicy.verdict(task)
             when {
                 verdict == ActionPolicy.PolicyVerdict.FORBIDDEN -> messages += refusedMessage(task)
