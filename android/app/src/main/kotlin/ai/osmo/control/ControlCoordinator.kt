@@ -298,6 +298,7 @@ class ControlCoordinator(
         is PhoneTask.TapIndex -> "tap element ${task.index}"
         is PhoneTask.TapSequence -> "tap ${task.labels.joinToString(" ")}"
         is PhoneTask.InspectScreen -> "inspect the screen"
+        is PhoneTask.TapCoordinates -> "tap (${task.x}, ${task.y})"
     }
 
     private fun outcomeText(outcome: TaskExecutor.Outcome): String {
