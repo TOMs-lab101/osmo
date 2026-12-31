@@ -32,6 +32,16 @@ object ActionPolicy {
         is PhoneTask.Scroll -> PolicyVerdict.GRANTED
         is PhoneTask.ObserveScreen -> PolicyVerdict.GRANTED
         is PhoneTask.Swipe -> PolicyVerdict.GRANTED
+        PhoneTask.Recents -> PolicyVerdict.GRANTED
+        PhoneTask.Notifications -> PolicyVerdict.GRANTED
+        PhoneTask.Submit -> PolicyVerdict.NEEDS_APPROVAL
+        PhoneTask.ClearText -> PolicyVerdict.GRANTED
+        is PhoneTask.WaitFor -> PolicyVerdict.GRANTED
+        is PhoneTask.LongPress -> {
+            if (containsForbidden(task.label)) PolicyVerdict.FORBIDDEN
+            else if (containsHighImpact(task.label)) PolicyVerdict.NEEDS_APPROVAL
+            else PolicyVerdict.GRANTED
+        }
 
         is PhoneTask.OpenApp -> {
             // Opening an app is ordinary, reversible navigation.
