@@ -42,6 +42,10 @@ class ScreenCaptureService : Service() {
     var latestFrameJpeg: ByteArray? = null
         private set
 
+    @Volatile
+    var latestFrameAtMs: Long = 0L
+        private set
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -88,6 +92,7 @@ class ScreenCaptureService : Service() {
             val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
             try {
                 latestFrameJpeg = imageToJpeg(image, width, height)
+                latestFrameAtMs = System.currentTimeMillis()
             } finally {
                 image.close()
             }
