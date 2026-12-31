@@ -14,6 +14,12 @@
 - minSdk 26 (Android 8)
 - Capture consent auto-stop after 5 min (battery)
 
+## Fixed from OpenCode diagnosis (unverified until test run)
+- P0 Room conversation data loss: REPLACE upsert cascaded message deletion; now IGNORE insert + touch updatedAt (891bddf)
+- P0 ControlCoordinator no-op sleeper: production default now Thread.sleep (8960cac)
+- org.json JVM tests: real org.json test dependency (2a631b0)
+- Task history: finish only from RUNNING, stable ordering (58886f3)
+
 ## Partially implemented
 - Vision auto-switch to a different configured vision model (currently skip-with-note)
 - Swipe not yet in PhoneToolCatalog (OpenCode boundary)
