@@ -1,0 +1,42 @@
+package ai.osmo.control
+
+/** Screen-state classification from an observation. */
+enum class ScreenState { NORMAL, DIALOG, KEYBOARD, LOADING, UNKNOWN }
+
+object ScreenStateDetector {
+    fun detect(root: UiNode?): ScreenState {
+        root ?: return ScreenState.UNKNOWN
+        var dialog = false
+        var keyboard = false
+        var loading = false
+        fun walk(n: UiNode) {
+            val cls = n.className ?: ""
+            if (cls.contains("Dialog") || cls.contains("AlertDialog")) dialog = true
+            if (cls.contains("InputMethod") || (n.packageName?.contains("inputmethod") == true)) keyboard = true
+            if (cls.contains("ProgressBar")) loading = true
+            n.children.forEach(::walk)
+        }
+        walk(root)
+        return when {
+            dialog -> ScreenState.DIALOG
+            keyboard -> ScreenState.KEYBOARD
+            loading -> ScreenState.LOADING
+            else -> ScreenState.NORMAL
+        }
+    }
+}
+
+/** In-execution task memory: completed/remaining steps, never repeats a
+ *  consequential step on resume. */
+class TaskMemory(val goal: String, val steps: List<String>) {
+    private val completed = mutableListOf<String>()
+    var failedStep: String? = null
+        private set
+    fun markCompleted(step: String) { completed += step }
+    fun markFailed(step: String) { failedStep = step }
+    fun remaining(): List<String> = steps.drop(completed.size)
+    fun summary(): String =
+        "Goal: $goal. Done: ${completed.joinToString(", ").ifEmpty { "none" }}. " +
+            "Remaining: ${remaining().joinToString(", ").ifEmpty { "none" }}." +
+            (failedStep?.let { " Failed at: $it." } ?: "")
+}
