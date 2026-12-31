@@ -12,6 +12,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -153,7 +154,10 @@ class HistoryRepository(private val db: OsmoDatabase) {
 
     fun observeTaskRuns(): Flow<List<TaskRunEntity>> = db.taskRuns().observeRecent()
 
-    suspend fun recordMessage(conversationId: String, message: Message) {
+    suspend fun recordMessage(conversationId: String, message: Message) =
+        db.withTransaction { recordMessageInTransaction(conversationId, message) }
+
+    private suspend fun recordMessageInTransaction(conversationId: String, message: Message) {
         val now = message.at
         db.conversations().insertConversationIfAbsent(
             ConversationEntity(conversationId, "Chat", now, now),
