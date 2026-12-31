@@ -95,6 +95,9 @@ class ControlToolGateway(
         "back" -> PhoneTask.Back
         "type_text" -> call.arguments.fields["text"]?.stringValue()?.let { PhoneTask.TypeText(it) }
         "observe_screen" -> PhoneTask.ObserveScreen
+        "swipe" -> call.arguments.fields["direction"]?.stringValue()?.let {
+            runCatching { PhoneTask.Swipe(SwipeDirection.valueOf(it.uppercase())) }.getOrNull()
+        }
         else -> null
     }
 
@@ -110,6 +113,7 @@ class ControlToolGateway(
         PhoneTask.Back -> "back"
         is PhoneTask.TypeText -> "type ${task.text}"
         PhoneTask.ObserveScreen -> "observe screen"
+        is PhoneTask.Swipe -> "swipe ${task.direction.name.lowercase()}"
     }
 
     private fun refusalMessage(task: PhoneTask): String = when (task) {
@@ -123,6 +127,7 @@ class ControlToolGateway(
         PhoneTask.Back -> "I can't do \"go back\" — I refuse destructive or privacy-sensitive actions."
         is PhoneTask.TypeText -> "I can't do \"type \"${task.text}\"\" — I refuse destructive or privacy-sensitive actions."
         PhoneTask.ObserveScreen -> "I can't look at the screen right now."
+        is PhoneTask.Swipe -> "I can't swipe right now."
     }
 
     private fun JsonValue?.stringValue(): String? = when (this) {
