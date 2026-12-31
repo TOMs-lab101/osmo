@@ -64,6 +64,40 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
         return toUiNode(root)
     }
 
+    /**
+     * Compact screen summary for observe-plan-act-verify. Password nodes are
+     * excluded entirely; callers must still run SensitiveScreenGuard before
+     * sending any of this to a model.
+     */
+    fun observeScreen(): ScreenSummary? {
+        val root = captureTree() ?: return null
+        val elements = mutableListOf<ScreenElement>()
+        fun walk(node: UiNode) {
+            if (!node.password && elements.size < 120) {
+                val hasLabel = !node.text.isNullOrBlank() || !node.contentDescription.isNullOrBlank()
+                if (hasLabel || node.clickable || node.editable) {
+                    elements += ScreenElement(
+                        text = node.text,
+                        contentDescription = node.contentDescription,
+                        className = node.className,
+                        clickable = node.clickable,
+                        editable = node.editable,
+                        scrollable = false,
+                        bounds = node.bounds.toString(),
+                    )
+                }
+            }
+            node.children.forEach(::walk)
+        }
+        walk(root)
+        return ScreenSummary(
+            packageName = root.packageName ?: currentForegroundApp(),
+            windowTitle = null,
+            elements = elements,
+            capturedAt = System.currentTimeMillis(),
+        )
+    }
+
     /** Deep-copies a live [AccessibilityNodeInfo] subtree into a [UiNode] snapshot. */
     private fun toUiNode(node: AccessibilityNodeInfo): UiNode {
         val bounds = Rect()
@@ -85,7 +119,7 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
             selected = node.isSelected,
             focused = node.isFocused,
             editable = node.isEditable,
-            password = node.isPassword,
+            password = node.password,
             children = children,
         )
     }
@@ -251,4 +285,5 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
         return dispatchGesture(gesture, null, null)
     }
 }
+
 
