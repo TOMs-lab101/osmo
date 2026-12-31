@@ -40,6 +40,7 @@ object ActionPolicy {
         is PhoneTask.TapIndex -> PolicyVerdict.GRANTED
         is PhoneTask.TapSequence -> PolicyVerdict.GRANTED
         is PhoneTask.InspectScreen -> PolicyVerdict.GRANTED
+        is PhoneTask.TapCoordinates -> PolicyVerdict.GRANTED
         is PhoneTask.LongPress -> {
             if (containsForbidden(task.label)) PolicyVerdict.FORBIDDEN
             else if (containsHighImpact(task.label)) PolicyVerdict.NEEDS_APPROVAL
