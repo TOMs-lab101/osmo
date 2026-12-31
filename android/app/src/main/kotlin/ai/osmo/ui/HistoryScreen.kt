@@ -54,7 +54,9 @@ fun HistoryScreen(history: HistoryRepository?, onClose: () -> Unit) {
             TextButton(onClick = onClose) { Text("Close", color = SpiritTeal) }
         }
         Spacer(Modifier.height(8.dp))
-        if (runs.isEmpty()) {
+        if (history == null) {
+            Text("History is unavailable right now.", color = InkSecondary, fontSize = 14.sp)
+        } else if (runs.isEmpty()) {
             Text(
                 "No tasks yet. Give Osmo a task and it will appear here with its result.",
                 color = InkSecondary,
