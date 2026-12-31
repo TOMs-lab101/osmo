@@ -132,3 +132,15 @@ object ProviderPresets {
         ProviderPreset("github-models", "GitHub Models", "https://models.github.ai/inference", "Uses GitHub token; rate-limited."),
     )
 }
+
+
+/** Conservative known-vision model families; unknown models are never assumed vision-capable. */
+fun knownVisionModel(modelId: String): Boolean {
+    val id = modelId.lowercase()
+    return listOf(
+        "gpt-4o", "gpt-4.1", "gpt-5", "o3", "o4",
+        "claude-3", "claude-sonnet", "claude-opus", "claude-haiku-4", "claude-fable",
+        "gemini", "qwen2-vl", "qwen2.5-vl", "qwen-vl", "llama-3.2-vision", "llama-4",
+        "pixtral", "mistral-small-3", "internvl", "glm-4v", "kimi-vl",
+    ).any { id.contains(it) }
+}
