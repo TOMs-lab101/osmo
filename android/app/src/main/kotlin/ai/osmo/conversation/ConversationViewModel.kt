@@ -358,13 +358,24 @@ class ConversationViewModel(
                         // session and only when accessibility is too thin.
                         if (ui.id == turnKey) {
                             val summary = OsmoAccessibilityService.instance?.observeScreen()
-                            ai.osmo.control.VisionObservation.screenshotIfNeeded(summary)
-                                ?.let { image ->
+                            val image = ai.osmo.control.VisionObservation.screenshotIfNeeded(summary)
+                            if (image != null) {
+                                val model = selectedModel
+                                val visionCapable = model != null &&
+                                    (model.supportsVision == true ||
+                                        ai.osmo.routing.knownVisionModel(model.identity.modelId.value))
+                                if (visionCapable) {
                                     add(image)
                                     uiStateData = uiState.copy(
-                                        timeline = (uiState.timeline + "Screenshot attached (accessibility insufficient)").takeLast(20),
+                                        timeline = (uiState.timeline + "Screenshot attached for vision model").takeLast(20),
+                                    )
+                                } else {
+                                    // Never send images to unsupported/unknown models.
+                                    uiStateData = uiState.copy(
+                                        timeline = (uiState.timeline + "Screenshot skipped: selected model is not vision-capable").takeLast(20),
                                     )
                                 }
+                            }
                         }
                     },
                     createdAtEpochMillis = ui.at,
