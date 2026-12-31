@@ -234,6 +234,13 @@ class ConversationViewModel(
 
         val activeCoordinator = ensureCoordinator(service)
         val turn = activeCoordinator.handleUserText(text)
+        // Deterministic phone commands are real tasks: record them too.
+        history?.let { repo ->
+            uiScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val id = repo.startTask(raw, null, null)
+                repo.finishTask(id, "COMPLETED", turn.agentMessages.joinToString(" ").take(300))
+            }
+        }
         append(turn.agentMessages, userText = raw)
     }
 
