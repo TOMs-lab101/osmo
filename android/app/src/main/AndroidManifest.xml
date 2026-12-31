@@ -3,10 +3,13 @@
 
     <!-- P1: the agent talks directly device-to-provider; no developer proxy. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".OsmoApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
@@ -35,6 +38,10 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/osmo_accessibility_service" />
         </service>
+        <service
+            android:name=".control.ScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
     </application>
 
     <queries>
@@ -44,3 +51,4 @@
         </intent>
     </queries>
 </manifest>
+
