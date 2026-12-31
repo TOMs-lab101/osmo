@@ -392,7 +392,7 @@ private fun InputBar(
                 innerTextField()
             }},
         )
-        MicrophoneButton(state = MicrophoneUiState.UNAVAILABLE, onClick = null)
+        VoiceMicButton(onText = onDraftChange)
         IconButton(
             onClick = onSend,
             enabled = canSend,
@@ -480,4 +480,36 @@ private fun QuickTaskChips(onPick: (String) -> Unit) {
             )
         }
     }
+}
+
+
+/** Voice task input via system speech recognition; degrades to text when unavailable. */
+@Composable
+private fun VoiceMicButton(onText: (String) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val listening = remember { mutableStateOf(false) }
+    val voice = remember { VoiceInput(context) }
+    val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            voice.start(onText = onText, onError = { listening.value = false }, onListening = { listening.value = it })
+        }
+    }
+    MicrophoneButton(
+        state = when {
+            !voice.isAvailable -> MicrophoneUiState.UNAVAILABLE
+            listening.value -> MicrophoneUiState.LISTENING
+            else -> MicrophoneUiState.READY
+        },
+        onClick = if (!voice.isAvailable) null else {
+            {
+                if (listening.value) {
+                    voice.stop(); listening.value = false
+                } else {
+                    permissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                }
+            }
+        },
+    )
 }
