@@ -35,6 +35,9 @@ class TaskMemory(val goal: String, val steps: List<String>) {
     fun markCompleted(step: String) { completed += step }
     fun markFailed(step: String) { failedStep = step }
     fun remaining(): List<String> = steps.drop(completed.size)
+    fun serialize(): String =
+        listOf(goal, steps.joinToString("\u001f"), completed.joinToString("\u001f"), failedStep ?: "")
+            .joinToString("\u001e")
     fun summary(): String =
         "Goal: $goal. Done: ${completed.joinToString(", ").ifEmpty { "none" }}. " +
             "Remaining: ${remaining().joinToString(", ").ifEmpty { "none" }}." +
@@ -51,4 +54,15 @@ class LoopDetector(private val threshold: Int = 3) {
         return count >= threshold
     }
     fun reset() = seen.clear()
+}
+
+object TaskMemoryStore {
+    fun restore(serialized: String): TaskMemory? {
+        val parts = serialized.split("\u001e")
+        if (parts.size < 4) return null
+        val memory = TaskMemory(parts[0], parts[1].split("\u001f").filter { it.isNotEmpty() })
+        parts[2].split("\u001f").filter { it.isNotEmpty() }.forEach { memory.markCompleted(it) }
+        if (parts[3].isNotEmpty()) memory.markFailed(parts[3])
+        return memory
+    }
 }
