@@ -23,6 +23,10 @@ interface ScreenSession {
     fun screenDown(screenHeightPx: Int): Boolean
     fun screenUp(screenHeightPx: Int): Boolean
 
+    /** Horizontal swipe; default unsupported so test fakes stay valid. */
+    fun swipeLeft(screenWidthPx: Int): Boolean = false
+    fun swipeRight(screenWidthPx: Int): Boolean = false
+
     fun goHome(): Boolean
     fun goBack(): Boolean
 
