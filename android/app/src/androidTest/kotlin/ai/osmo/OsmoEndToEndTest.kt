@@ -110,4 +110,23 @@ class OsmoEndToEndTest {
         Thread.sleep(2_000)
         assertTrue("Did not return from notifications", foregroundPackage() == "ai.osmo")
     }
+
+    @Test
+    fun calculatorExpression() {
+        submit("Open Calculator and calculate 245 x 18")
+        val saw = device.wait(Until.hasObject(By.textContains("4,410")), 20_000) ||
+            device.wait(Until.hasObject(By.textContains("4410")), 5_000)
+        assertTrue("Calculator result 4410 not shown; foreground=${foregroundPackage()}", saw)
+    }
+
+    @Test
+    fun switchAppsAndReturn() {
+        submit("Open Settings")
+        device.wait(Until.hasObject(By.pkg("com.android.settings")), 15_000)
+        device.pressHome(); Thread.sleep(1_000)
+        val intent = device.context.packageManager.getLaunchIntentForPackage("ai.osmo")
+        device.context.startActivity(intent)
+        val back = device.wait(Until.hasObject(By.pkg("ai.osmo")), 10_000)
+        assertTrue("Did not return to OSMO", back)
+    }
 }
