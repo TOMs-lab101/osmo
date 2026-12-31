@@ -105,8 +105,21 @@ private fun OsmoScreen(
             .statusBarsPadding()
             .imePadding(),
     ) {
-        ConversationHeader(onSettingsClick = { showSettings.value = true })
+        ConversationHeader(
+            modelLabel = conversationViewModel.selectedModel?.identity?.modelId?.value,
+            onSettingsClick = { showSettings.value = true },
+        )
         ConversationArea(state.messages, Modifier.weight(1f))
+        if (state.isThinking) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ProcessingIndicator(label = "Working")
+                Spacer(Modifier.weight(1f))
+                Button(onClick = conversationViewModel::cancelActiveTurn) { Text("Stop") }
+            }
+        }
         InputBar(
             draft = state.draft,
             onDraftChange = conversationViewModel::onDraftChange,
@@ -117,7 +130,7 @@ private fun OsmoScreen(
 }
 
 @Composable
-private fun ConversationHeader(onSettingsClick: () -> Unit) {
+private fun ConversationHeader(modelLabel: String?, onSettingsClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -134,7 +147,7 @@ private fun ConversationHeader(onSettingsClick: () -> Unit) {
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = "PHONE ASSISTANT",
+                text = modelLabel?.let { "PHONE OPERATOR · $it" } ?: "PHONE OPERATOR · NO MODEL SELECTED",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 9.sp,
                 letterSpacing = 1.8.sp,
@@ -202,7 +215,7 @@ private fun EmptyConversation(modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Send a message or try a supported phone command.",
+            text = "Ask anything, or give a phone task. Try: \"open settings\", \"go home\", \"scroll down\".",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 14.sp,
             lineHeight = 20.sp,
