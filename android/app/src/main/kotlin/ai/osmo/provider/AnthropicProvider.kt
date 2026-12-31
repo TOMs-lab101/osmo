@@ -512,15 +512,7 @@ class AnthropicProvider(
                     flushPendingToolResults(renderedMessages, pendingToolResults)
                     renderedMessages += buildJson {
                         put("role", JsonValue.StringValue("user"))
-                        put(
-                            "content",
-                            JsonValue.ArrayValue(
-                                listOf<JsonValue>(buildJson {
-                                    put("type", JsonValue.StringValue("text"))
-                                    put("text", JsonValue.StringValue(renderContent(message)))
-                                }),
-                            ),
-                        )
+                        put("content", JsonValue.ArrayValue(renderUserBlocks(message)))
                     }
                 }
                 MessageRole.TOOL -> {
@@ -619,8 +611,28 @@ class AnthropicProvider(
             when (part) {
                 is MessageContent.Text -> part.text
                 is MessageContent.Json -> WireJson.write(part.value)
+                is MessageContent.Image -> "[image attached]"
             }
         }
+
+    private fun renderUserBlocks(message: ConversationMessage): List<JsonValue> {
+        val blocks = ArrayList<JsonValue>()
+        message.content.filterIsInstance<MessageContent.Image>().forEach { image ->
+            blocks += buildJson {
+                put("type", JsonValue.StringValue("image"))
+                put("source", buildJson {
+                    put("type", JsonValue.StringValue("base64"))
+                    put("media_type", JsonValue.StringValue(image.mimeType))
+                    put("data", JsonValue.StringValue(image.base64Data))
+                })
+            }
+        }
+        blocks += buildJson {
+            put("type", JsonValue.StringValue("text"))
+            put("text", JsonValue.StringValue(renderContent(message)))
+        }
+        return blocks
+    }
 
     private fun buildJson(block: LinkedHashMap<String, JsonValue>.() -> Unit): JsonValue.ObjectValue =
         JsonValue.ObjectValue(LinkedHashMap<String, JsonValue>().apply(block))
@@ -689,4 +701,5 @@ class AnthropicProvider(
         private const val MAX_STREAM_BYTES = 64L * 1024 * 1024
     }
 }
+
 
