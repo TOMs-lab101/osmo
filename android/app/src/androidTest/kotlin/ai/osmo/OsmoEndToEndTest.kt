@@ -62,14 +62,36 @@ class OsmoEndToEndTest {
     @Test
     fun googleSearchThroughOsmo() {
         submit("Open Google and search Apple")
-        val sawResults = device.wait(Until.hasObject(By.textContains("Apple")), 15_000)
-        assertTrue("Google results for Apple not visible; foreground=${foregroundPackage()}", sawResults)
+        // Results page, not OSMO chat echoing the query: foreground must
+        // leave ai.osmo and show multiple result texts mentioning Apple.
+        assertTrue("Still in OSMO; search did not execute", foregroundPackage() != "ai.osmo")
+        val deadline = System.currentTimeMillis() + 20_000
+        var resultTexts = 0
+        while (System.currentTimeMillis() < deadline) {
+            resultTexts = device.findObjects(By.textContains("Apple")).size
+            if (resultTexts >= 3) break
+            Thread.sleep(1_000)
+        }
+        assertTrue(
+            "Expected >=3 Apple result texts, saw $resultTexts; foreground=${foregroundPackage()}",
+            resultTexts >= 3,
+        )
     }
 
     @Test
     fun youtubeSearchThroughOsmo() {
         submit("Search YouTube for Tom")
-        val sawTom = device.wait(Until.hasObject(By.textContains("Tom")), 15_000)
-        assertTrue("YouTube results for Tom not visible; foreground=${foregroundPackage()}", sawTom)
+        assertTrue("Still in OSMO; search did not execute", foregroundPackage() != "ai.osmo")
+        val deadline = System.currentTimeMillis() + 20_000
+        var resultTexts = 0
+        while (System.currentTimeMillis() < deadline) {
+            resultTexts = device.findObjects(By.textContains("Tom")).size
+            if (resultTexts >= 3) break
+            Thread.sleep(1_000)
+        }
+        assertTrue(
+            "Expected >=3 Tom result texts, saw $resultTexts; foreground=${foregroundPackage()}",
+            resultTexts >= 3,
+        )
     }
 }
