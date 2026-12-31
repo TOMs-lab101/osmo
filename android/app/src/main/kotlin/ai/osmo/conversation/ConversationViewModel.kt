@@ -36,6 +36,7 @@ data class ConversationUiState(
     val messages: List<ai.osmo.data.Message> = emptyList(),
     /** True while an AI turn is in flight; screens may show an honest "working" indicator. */
     val isThinking: Boolean = false,
+    val timeline: List<String> = emptyList(),
 )
 
 /**
@@ -382,8 +383,13 @@ class ConversationViewModel(
                     syncMessages()
                 }
             }
-            is RuntimeEvent.ToolStarted -> Unit
+            is RuntimeEvent.ToolStarted -> {
+                uiStateData = uiState.copy(timeline = (uiState.timeline + "Running tool").takeLast(20))
+            }
             is RuntimeEvent.ToolFinished -> {
+                uiStateData = uiState.copy(
+                    timeline = (uiState.timeline + "Tool ${event.result.status.name.lowercase()}").takeLast(20),
+                )
                 if (event.result.status == ToolExecutionStatus.DENIED) {
                     engine.record(
                         MessageRole.SYSTEM,
