@@ -113,6 +113,16 @@ fun SettingsScreen(
             // --------------------------------------------------------------
             val editing = state.editingProviderId
             SectionLabel(if (editing != null) "Edit provider" else "Add provider")
+            if (editing == null) {
+                SectionLabel("Quick add (known endpoints, bring your own key)")
+                // Presets only fill name + base URL; pricing/free-tier is not claimed.
+                for (preset in ai.osmo.routing.ProviderPresets.all) {
+                    TextButton(onClick = { viewModel.applyPreset(preset) }) {
+                        Text(preset.displayName, color = SpiritTeal, fontSize = 13.sp)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
 
             val formError = state.formError
             if (formError != null) {
