@@ -72,7 +72,36 @@ fun OsmoApp(
     settingsViewModel: SettingsViewModel,
     history: ai.osmo.data.HistoryRepository? = null,
 ) {
-    OsmoTheme { OsmoScreen(conversationViewModel, settingsViewModel, history) }
+    OsmoTheme {
+        OsmoShell(
+            home = { OsmoScreen(conversationViewModel, settingsViewModel, history) },
+            tasks = {
+                Column {
+                    SectionHeader("Tasks", "Running, completed and failed tasks")
+                    HistoryScreen(history = history, onClose = {})
+                }
+            },
+            apps = {
+                AppsScreen(onAppChosen = { label ->
+                    conversationViewModel.onDraftChange("Open $label")
+                    conversationViewModel.sendMessage()
+                })
+            },
+            approvals = {
+                Column {
+                    SectionHeader("Approvals", "Consequential actions wait for your permission")
+                    EmptyState("No pending approvals. When OSMO needs permission for a consequential action, it will appear in the conversation and here.")
+                }
+            },
+            settings = {
+                SettingsScreen(
+                    viewModel = settingsViewModel,
+                    onClose = {},
+                    onSelectModel = conversationViewModel::selectModel,
+                )
+            },
+        )
+    }
 }
 
 @Composable
