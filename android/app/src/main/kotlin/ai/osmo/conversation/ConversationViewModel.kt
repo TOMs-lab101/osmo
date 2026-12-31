@@ -352,7 +352,21 @@ class ConversationViewModel(
                         MessageRole.AGENT -> ProviderMessageRole.ASSISTANT
                         MessageRole.SYSTEM -> ProviderMessageRole.SYSTEM
                     },
-                    content = listOf(MessageContent.Text(ui.text)),
+                    content = buildList {
+                        add(MessageContent.Text(ui.text))
+                        // Screenshot fallback: only with an active consent
+                        // session and only when accessibility is too thin.
+                        if (ui.id == turnKey) {
+                            val summary = OsmoAccessibilityService.instance?.observeScreen()
+                            ai.osmo.control.VisionObservation.screenshotIfNeeded(summary)
+                                ?.let { image ->
+                                    add(image)
+                                    uiStateData = uiState.copy(
+                                        timeline = (uiState.timeline + "Screenshot attached (accessibility insufficient)").takeLast(20),
+                                    )
+                                }
+                        }
+                    },
                     createdAtEpochMillis = ui.at,
                 )
             }
