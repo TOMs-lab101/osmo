@@ -29,6 +29,12 @@ sealed class PhoneTask {
     /** Read-only screen observation: visible text/elements, no side effect. */
     data object ObserveScreen : PhoneTask()
     data class Swipe(val direction: SwipeDirection) : PhoneTask()
+    data class LongPress(val label: String) : PhoneTask()
+    data object Recents : PhoneTask()
+    data object Notifications : PhoneTask()
+    data object Submit : PhoneTask()
+    data object ClearText : PhoneTask()
+    data class WaitFor(val text: String) : PhoneTask()
 }
 
 enum class SwipeDirection { LEFT, RIGHT }
