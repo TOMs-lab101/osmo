@@ -108,6 +108,7 @@ class ConversationViewModel(
                 shared.version.collect {
                     val registry = ProviderRegistry(shared.currentProviders())
                     runtime = ConversationRuntime(registry, toolExecutionGateway ?: ControlToolGateway { controlCoordinatorProvider() })
+                    restoreSelectedModel()
                     val model = selectedModel
                     if (model != null && registry.find(model.identity) == null) {
                         selectedModel = null
@@ -150,6 +151,25 @@ class ConversationViewModel(
 
     fun selectModel(info: ModelInfo) {
         selectedModel = info
+        providerRuntime?.selectModel(info.identity.providerId.value, info.identity.modelId.value)
+    }
+
+    /** Restores persisted model selection (or provider defaultModel) at startup. */
+    private fun restoreSelectedModel() {
+        val shared = providerRuntime ?: return
+        if (selectedModel != null) return
+        val persisted = shared.selectedModel()
+        val config = persisted?.let { (pid, _) -> shared.configs().firstOrNull { it.id == pid } }
+            ?: shared.selectedConfig()
+            ?: shared.configs().firstOrNull { it.defaultModel != null }
+            ?: return
+        val modelId = persisted?.second ?: config.defaultModel ?: return
+        selectedModel = ModelInfo(
+            identity = ai.osmo.provider.ModelIdentity(
+                ai.osmo.provider.ProviderId(config.id),
+                ai.osmo.provider.ModelId(modelId),
+            ),
+        )
     }
 
     /** User-facing stop control: cancels the in-flight turn, keeping partial output. */
