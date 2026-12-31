@@ -63,8 +63,10 @@ object ActionPolicy {
         }
 
         is PhoneTask.TypeText -> {
+            // Typing a query/message draft is ordinary; consequential
+            // submission is gated at the tap (Send/Post/Place order...).
             if (containsForbidden(task.text)) PolicyVerdict.FORBIDDEN
-            else PolicyVerdict.NEEDS_APPROVAL
+            else PolicyVerdict.GRANTED
         }
     }
 
