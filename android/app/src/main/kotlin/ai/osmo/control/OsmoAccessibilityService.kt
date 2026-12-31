@@ -119,7 +119,7 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
             selected = node.isSelected,
             focused = node.isFocused,
             editable = node.isEditable,
-            password = node.password,
+            password = node.isPassword,
             children = children,
         )
     }
