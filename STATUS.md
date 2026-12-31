@@ -37,3 +37,10 @@
 - skyphone (qybaihe/skyphone, Android 11+): overlay captions, bounded scroll + retry
 - Droid (AlexanderDetkov/droid, GPL-3.0, Android 13+): virtual display via wireless debugging; license + API floor incompatible with OSMO API 26 goal, not copied
 - Skyfall (MuhammadAashirAslam/Skyfall, Android 11+): floating island, tier-0 local router; OSMO typed-command path covers local routing
+
+## Provider/tool compatibility
+- Phone-control layer is provider-independent: accessibility, gestures, typing, app launch, verification run on-device regardless of model.
+- Native tool calling: OpenAI-compatible, Gemini, Anthropic adapters each translate the same tool catalog; verified execution evidence returns as tool results.
+- Models known not to support tools are blocked from agent tasks with an honest notice (no fake execution); typed deterministic commands still work without any model.
+- Structured-action fallback for non-tool models: not yet implemented.
+- Screenshot vision: only sent to vision-capable models; otherwise skipped with timeline note.
