@@ -72,6 +72,8 @@ class ScreenCaptureService : Service() {
         }, null)
         startCapture(mediaProjection)
         instance = this
+        // Battery guard: consent sessions do not run forever.
+        Handler(android.os.Looper.getMainLooper()).postDelayed({ stopSelf() }, SESSION_TIMEOUT_MS)
         return START_NOT_STICKY
     }
 
@@ -162,6 +164,7 @@ class ScreenCaptureService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = 4201
+        private const val SESSION_TIMEOUT_MS = 5 * 60 * 1000L
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_RESULT_DATA = "resultData"
 
