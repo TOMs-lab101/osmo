@@ -117,6 +117,13 @@ class TaskExecutor(
         is PhoneTask.Home -> simpleAction("Home") { session.goHome() }
         is PhoneTask.Back -> simpleAction("Back") { session.goBack() }
         is PhoneTask.TypeText -> typeText(task)
+        PhoneTask.ObserveScreen -> observeScreen()
+    }
+
+    private fun observeScreen(): Outcome {
+        val summary = summarize(session.captureTree())
+            ?: return Outcome.Failed("I cannot read the current screen. Is phone control enabled?")
+        return Outcome.Success("Current screen:\n" + summary.toPromptText())
     }
 
     // ---------------------------------------------------------------- open
