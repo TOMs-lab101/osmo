@@ -2,7 +2,7 @@
 
 ## Implemented (code committed, build/device verification pending)
 - Chat + agent loop with tool calling, approval parking, Stop/cancel, timeline card, quick tasks
-- Phone tools: open app/settings/url, web search, find+tap, scroll, swipe (gateway-ready; catalog pending OpenCode), home, back, type, observe_screen
+- Phone tools: open app/settings/url, web search, find+tap, scroll, swipe (typed + gateway-ready; catalog pending OpenCode), home, back, type, observe_screen
 - Verified execution: observe-act-verify with before/after evidence to model and UI
 - Screen observation: accessibility summary (password nodes excluded), event-driven change signal incl. same-app content changes
 - Vision: MediaProjection consent + FGS capture (half res, quarter on low-RAM), stale-frame rejection, image content in OpenAI/Gemini/Anthropic adapters, never sent to non-vision models
@@ -12,6 +12,7 @@
 - Floating assistant bubble with overlay permission fallback, stops on task removal
 - Permissions/settings UI: accessibility status, screenshot consent, floating toggle
 - minSdk 26 (Android 8)
+- Capture consent auto-stop after 5 min (battery)
 
 ## Partially implemented
 - Vision auto-switch to a different configured vision model (currently skip-with-note)
