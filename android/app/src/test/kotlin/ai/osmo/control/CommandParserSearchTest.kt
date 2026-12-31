@@ -9,7 +9,9 @@ class CommandParserSearchTest {
     fun `open youtube search tom is app plus query`() {
         val tasks = CommandParser.parse("Open YouTube search tom")!!
         assertEquals(PhoneTask.OpenApp("YouTube"), tasks[0])
-        assertTrue(tasks[1] is PhoneTask.WebSearch)
+        assertEquals(PhoneTask.FindAndTap("Search"), tasks[1])
+        assertEquals(PhoneTask.TypeText("tom"), tasks[2])
+        assertEquals(PhoneTask.Submit, tasks[3])
     }
 
     @Test
