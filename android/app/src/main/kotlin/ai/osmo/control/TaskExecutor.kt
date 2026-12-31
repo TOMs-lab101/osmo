@@ -206,7 +206,7 @@ class TaskExecutor(
     private fun waitFor(task: PhoneTask.WaitFor): Outcome {
         repeat(20) {
             val tree = session.captureTree()
-            if (tree != null && NodeFinder.findTapTarget(tree, task.text) != null || treeContains(tree, task.text)) {
+            if (tree != null && (NodeFinder.findTapTarget(tree, task.text) != null || treeContains(tree, task.text))) {
                 return Outcome.Success("\"${task.text}\" is now visible.")
             }
             sleeper(500)
@@ -332,7 +332,7 @@ class TaskExecutor(
             // Recovery based on screen state, not blind Back: dialogs get
             // Back once; loading screens get a wait; otherwise fail honest.
             when (ScreenStateDetector.detect(session.captureTree())) {
-                ScreenState.DIALOG -> { session.pressBack(); sleeper(settleMs) }
+                ScreenState.DIALOG -> { session.goBack(); sleeper(settleMs) }
                 ScreenState.LOADING -> sleeper(settleMs * 3)
                 else -> {}
             }
