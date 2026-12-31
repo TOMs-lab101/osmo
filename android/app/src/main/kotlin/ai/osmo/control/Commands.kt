@@ -44,6 +44,9 @@ fun normalizeSearchQuery(raw: String): String {
     var q = raw.trim()
     val lower = q.lowercase()
     val prefixes = listOf("the web for ", "for the web ", "for ", "the web ")
+    for (suffix in listOf(" on google", " in google", " on the web")) {
+        if (q.lowercase().endsWith(suffix)) q = q.dropLast(suffix.length).trim()
+    }
     for (p in prefixes) {
         if (lower.startsWith(p)) {
             q = q.substring(p.length).trim()
