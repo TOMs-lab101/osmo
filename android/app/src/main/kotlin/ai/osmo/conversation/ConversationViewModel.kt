@@ -152,6 +152,13 @@ class ConversationViewModel(
         selectedModel = info
     }
 
+    /** User-facing stop control: cancels the in-flight turn, keeping partial output. */
+    fun cancelActiveTurn() {
+        if (activeTurn == null) return
+        replaceActiveTurn()
+        engine.record(MessageRole.SYSTEM, "Stopped. The current task was cancelled.")?.let { syncMessages() }
+    }
+
     fun sendMessage() {
         val raw = uiState.draft
         if (raw.isBlank()) return
