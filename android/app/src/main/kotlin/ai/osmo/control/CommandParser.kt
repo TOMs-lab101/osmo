@@ -100,6 +100,10 @@ object CommandParser {
             t.startsWith("scroll up") -> return PhoneTask.Scroll(ScrollDirection.UP)
             t == "swipe left" -> return PhoneTask.Swipe(SwipeDirection.LEFT)
             t == "swipe right" -> return PhoneTask.Swipe(SwipeDirection.RIGHT)
+            t == "recents" || t == "recent apps" || t == "show recents" -> return PhoneTask.Recents
+            t == "notifications" || t == "open notifications" -> return PhoneTask.Notifications
+            t == "submit" || t == "press enter" || t == "search" -> return PhoneTask.Submit
+            t == "clear text" || t == "clear the field" -> return PhoneTask.ClearText
             t == "what is on my screen?" || t == "what is on my screen" ||
                 t == "look at the screen" -> return PhoneTask.ObserveScreen
         }
@@ -113,6 +117,15 @@ object CommandParser {
                 remainder
             }
             return if (label.isNotEmpty()) PhoneTask.FindAndTap(label) else null
+        }
+
+        if (t.startsWith("long press ")) {
+            val label = text.substring(11).trim()
+            return if (label.isEmpty()) null else PhoneTask.LongPress(label)
+        }
+        if (t.startsWith("wait for ")) {
+            val label = text.substring(9).trim()
+            return if (label.isEmpty()) null else PhoneTask.WaitFor(label)
         }
 
         // "tap <label>"
