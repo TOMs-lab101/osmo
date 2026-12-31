@@ -37,6 +37,7 @@ object ActionPolicy {
         PhoneTask.Submit -> PolicyVerdict.NEEDS_APPROVAL
         PhoneTask.ClearText -> PolicyVerdict.GRANTED
         is PhoneTask.WaitFor -> PolicyVerdict.GRANTED
+        is PhoneTask.TapIndex -> PolicyVerdict.GRANTED
         is PhoneTask.LongPress -> {
             if (containsForbidden(task.label)) PolicyVerdict.FORBIDDEN
             else if (containsHighImpact(task.label)) PolicyVerdict.NEEDS_APPROVAL
