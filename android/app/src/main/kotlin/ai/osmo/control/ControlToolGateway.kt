@@ -105,6 +105,12 @@ class ControlToolGateway(
         "swipe" -> call.arguments.fields["direction"]?.stringValue()?.let {
             runCatching { PhoneTask.Swipe(SwipeDirection.valueOf(it.uppercase())) }.getOrNull()
         }
+        "long_press" -> call.arguments.fields["label"]?.stringValue()?.let { PhoneTask.LongPress(it) }
+        "recents" -> PhoneTask.Recents
+        "notifications" -> PhoneTask.Notifications
+        "submit" -> PhoneTask.Submit
+        "clear_text" -> PhoneTask.ClearText
+        "wait_for" -> call.arguments.fields["text"]?.stringValue()?.let { PhoneTask.WaitFor(it) }
         else -> null
     }
 
@@ -121,6 +127,12 @@ class ControlToolGateway(
         is PhoneTask.TypeText -> "type ${task.text}"
         PhoneTask.ObserveScreen -> "observe screen"
         is PhoneTask.Swipe -> "swipe ${task.direction.name.lowercase()}"
+        is PhoneTask.LongPress -> "long press ${task.label}"
+        PhoneTask.Recents -> "recents"
+        PhoneTask.Notifications -> "notifications"
+        PhoneTask.Submit -> "submit"
+        PhoneTask.ClearText -> "clear text"
+        is PhoneTask.WaitFor -> "wait for ${task.text}"
     }
 
     private fun refusalMessage(task: PhoneTask): String = when (task) {
@@ -135,6 +147,12 @@ class ControlToolGateway(
         is PhoneTask.TypeText -> "I can't do \"type \"${task.text}\"\" — I refuse destructive or privacy-sensitive actions."
         PhoneTask.ObserveScreen -> "I can't look at the screen right now."
         is PhoneTask.Swipe -> "I can't swipe right now."
+        is PhoneTask.LongPress -> "I can't long-press that."
+        PhoneTask.Recents -> "I can't open recents right now."
+        PhoneTask.Notifications -> "I can't open notifications right now."
+        PhoneTask.Submit -> "I can't submit that."
+        PhoneTask.ClearText -> "I can't clear that field."
+        is PhoneTask.WaitFor -> "I can't wait for that."
     }
 
     private fun JsonValue?.stringValue(): String? = when (this) {
