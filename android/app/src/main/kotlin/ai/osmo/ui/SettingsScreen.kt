@@ -60,6 +60,19 @@ fun SettingsScreen(
     onSelectModel: (ModelInfo) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val captureStatus = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val consentLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == android.app.Activity.RESULT_OK && data != null) {
+            ai.osmo.control.ScreenCaptureService.start(context, result.resultCode, data)
+            captureStatus.value = "Screenshot observation active. Osmo uses it only when the accessibility view is not enough."
+        } else {
+            captureStatus.value = "Screenshot permission denied. Osmo will use accessibility observation only."
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -111,6 +124,27 @@ fun SettingsScreen(
             // --------------------------------------------------------------
             // Provider form (add or edit)
             // --------------------------------------------------------------
+            SectionLabel("Screen observation")
+            Text(
+                "Accessibility first. Screenshots are a fallback and need your permission each session.",
+                color = InkSecondary,
+                fontSize = 13.sp,
+            )
+            Row {
+                TextButton(onClick = {
+                    val consent = ai.osmo.control.ScreenCaptureConsent(context)
+                    consentLauncher.launch(consent.consentIntent())
+                }) { Text("Allow screenshot observation", color = SpiritTeal, fontSize = 13.sp) }
+                TextButton(onClick = {
+                    ai.osmo.control.ScreenCaptureService.stop(context)
+                    captureStatus.value = "Screenshot observation stopped."
+                }) { Text("Stop", color = InkSecondary, fontSize = 13.sp) }
+            }
+            captureStatus.value?.let { status ->
+                Text(status, color = InkSecondary, fontSize = 12.sp)
+            }
+            Spacer(Modifier.height(16.dp))
+
             val editing = state.editingProviderId
             SectionLabel(if (editing != null) "Edit provider" else "Add provider")
             if (editing == null) {
