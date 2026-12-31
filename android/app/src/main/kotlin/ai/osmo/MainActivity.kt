@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
                 ConversationViewModel(
                     providerRuntime = appRuntime,
                     tools = PhoneToolCatalog.createRegistry(),
+                    history = (application as OsmoApplication).historyRepository,
                 )
             }
             initializer {
@@ -48,4 +49,5 @@ class MainActivity : ComponentActivity() {
         factory: ViewModelProvider.Factory,
     ): T = ViewModelProvider(this, factory).get(modelClass)
 }
+
 
