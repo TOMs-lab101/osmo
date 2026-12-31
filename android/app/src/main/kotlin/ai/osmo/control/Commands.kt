@@ -28,7 +28,10 @@ sealed class PhoneTask {
     data class TypeText(val text: String) : PhoneTask()
     /** Read-only screen observation: visible text/elements, no side effect. */
     data object ObserveScreen : PhoneTask()
+    data class Swipe(val direction: SwipeDirection) : PhoneTask()
 }
+
+enum class SwipeDirection { LEFT, RIGHT }
 
 enum class ScrollDirection { UP, DOWN }
 
