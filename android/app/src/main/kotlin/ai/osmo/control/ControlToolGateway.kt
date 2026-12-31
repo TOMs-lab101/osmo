@@ -67,9 +67,16 @@ class ControlToolGateway(
             }
             ActionPolicy.PolicyVerdict.GRANTED -> {
                 val turn = coordinatorFactory().executeTask(task)
+                // A dispatched tool is not a succeeded task: failure and
+                // no-visible-change outcomes report FAILED to the model.
+                val failed = turn.agentMessages.any { message ->
+                    val m = message.lowercase()
+                    m.contains("could not") || m.contains("cannot see") ||
+                        m.contains("internal error") || m.contains("refuse")
+                }
                 ToolCallResult(
                     callId = call.id,
-                    status = ToolExecutionStatus.SUCCEEDED,
+                    status = if (failed) ToolExecutionStatus.FAILED else ToolExecutionStatus.SUCCEEDED,
                     content = turn.agentMessages.map { MessageContent.Text(it) },
                 )
             }
