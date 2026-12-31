@@ -32,6 +32,29 @@ object CommandParser {
         // "open " prefix. Every chunk must parse on its own; when any chunk
         // fails, the whole text falls back to one single command — so free
         // text such as "type dinner and wine" is not mangled.
+        // "open YouTube search tom" / "open Google and search Apple":
+        // app + query are separate, never an app named "YouTube search tom".
+        Regex("^open\\s+(.+?)\\s+(?:and\\s+)?search\\s+(?:for\\s+)?(.+)$", RegexOption.IGNORE_CASE)
+            .matchEntire(text)?.let { match ->
+                val app = match.groupValues[1].trim()
+                val query = normalizeSearchQuery(match.groupValues[2].trim())
+                if (app.isNotEmpty() && query.isNotEmpty()) {
+                    return if (app.equals("google", true) || app.equals("chrome", true)) {
+                        listOf(PhoneTask.WebSearch(query))
+                    } else {
+                        listOf(PhoneTask.OpenApp(app), PhoneTask.WebSearch("$query site:${app.lowercase()}.com"))
+                    }
+                }
+            }
+        // "search YouTube for Tom"
+        Regex("^search\\s+(\\S+)\\s+for\\s+(.+)$", RegexOption.IGNORE_CASE)
+            .matchEntire(text)?.let { match ->
+                val where = match.groupValues[1].trim()
+                val query = match.groupValues[2].trim()
+                if (where.equals("google", true)) return listOf(PhoneTask.WebSearch(query))
+                return listOf(PhoneTask.OpenApp(where), PhoneTask.WebSearch("$query site:${where.lowercase()}.com"))
+            }
+
         val chunks = text.split(Regex("\\s+and\\s+", RegexOption.IGNORE_CASE))
             .map { it.trim() }
             .filter { it.isNotEmpty() }
