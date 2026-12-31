@@ -140,6 +140,7 @@ class ControlToolGateway(
         is PhoneTask.WaitFor -> "wait for ${task.text}"
         is PhoneTask.TapIndex -> "tap element ${task.index}"
         is PhoneTask.TapSequence -> "tap ${task.labels.joinToString(" ")}"
+        is PhoneTask.InspectScreen -> "inspect the screen"
     }
 
     private fun refusalMessage(task: PhoneTask): String = when (task) {
@@ -162,6 +163,7 @@ class ControlToolGateway(
         is PhoneTask.WaitFor -> "I can't wait for that."
         is PhoneTask.TapIndex -> "I can't tap that element."
         is PhoneTask.TapSequence -> "I can't tap that sequence."
+        is PhoneTask.InspectScreen -> "I can't inspect that."
     }
 
     private fun JsonValue?.stringValue(): String? = when (this) {
