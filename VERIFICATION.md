@@ -1,26 +1,55 @@
-# OSMO verification handoff (OpenCode / Windows)
+# OSMO verification handoff (OpenCode / Windows PowerShell)
 
-Branch: `work/release-readiness` (never main). Tip at handoff: see git log.
+Branch: `work/release-readiness` (never main).
 
-## Run
-```
-git fetch && git checkout work/release-readiness && git pull
+## 1. Full test suite
+```powershell
+cd C:\dev\OSMO
+git fetch; git checkout work/release-readiness; git pull
 cd android
-gradlew :app:testDebugUnitTest
-gradlew :app:assembleDebug
+.\gradlew.bat :app:testDebugUnitTest
 ```
-Install on AVD, then check:
-1. Add provider (preset quick-add), save key, load models, select model. Restart app: model still selected, history restored.
-2. Edit provider, leave key blank, save: key preserved (test connection still works).
-3. Enable accessibility service. Typed: `open settings`, `scroll down`, `go home`, `go back`. Each result shows verified evidence.
-4. Agent task with tool-capable model: "open settings and tell me what you see" — observe_screen + verified actions, timeline visible, Stop works mid-turn.
-5. Settings → Allow screenshot observation → grant consent. Agent task on a screen with little accessibility text: timeline shows screenshot attached (vision model) or skipped (non-vision model). Deny consent: accessibility-only message.
-6. Kill/restart during history: conversations + task runs persist (Room).
+
+## 2. Debug APK
+```powershell
+.\gradlew.bat :app:assembleDebug
+```
+
+## 3. Install on emulator
+```powershell
+adb devices
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+adb shell am start -n ai.osmo/.MainActivity
+```
+
+## 4. Multiple-message Room persistence
+In app: send 3+ messages (mix typed commands and chat). Then:
+```powershell
+adb shell run-as ai.osmo ls files databases
+```
+Reopen app: all messages present, in order. History screen shows task runs.
+
+## 5. Force-stop / relaunch
+```powershell
+adb shell am force-stop ai.osmo
+adb shell am start -n ai.osmo/.MainActivity
+```
+Conversation, selected model, and task history must survive.
+
+## 6. Foreground app detection
+Enable Osmo accessibility service. Typed: `open settings`, then `what is on my screen?`
+Result must name the real foreground app and visible text, with verified evidence.
+
+## 7. API 26 compatibility
+Create an API 26 (Android 8.0) AVD, repeat steps 3-6. Watch for:
+foreground-service, notification channel, MediaProjection consent, overlay type.
 
 ## Known unverified risks
-- Room 2.8.5 + KSP 2.3.13 with AGP 9.4.1 (first build will confirm).
+- Room 2.8.5 + KSP 2.3.13 with AGP 9.4.1 (first build confirms).
 - MediaProjection FGS type on API 34+; notification permission.
-- Provider vision payloads (OpenAI/Gemini/Anthropic) not yet exercised live.
-- No auto-switch to a different vision model yet: screenshots are skipped, with timeline note, if selected model is not vision-capable.
+- Provider vision payloads not yet exercised live.
+- No auto-switch to a different vision model: screenshots skipped with note
+  if selected model is not vision-capable.
 
 Report exact Gradle/test errors back; do not silently change versions.
+Nothing in this file is runtime-verified until OpenCode runs it.
