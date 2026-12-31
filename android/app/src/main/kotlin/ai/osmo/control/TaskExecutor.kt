@@ -119,6 +119,37 @@ class TaskExecutor(
         is PhoneTask.TypeText -> typeText(task)
         PhoneTask.ObserveScreen -> observeScreen()
         is PhoneTask.Swipe -> swipe(task)
+        is PhoneTask.LongPress -> longPress(task)
+        PhoneTask.Recents -> simpleAction("Recents") { session.pressRecents() }
+        PhoneTask.Notifications -> simpleAction("Notifications") { session.openNotifications() }
+        PhoneTask.Submit -> simpleAction("Submit") { session.submitFocused() }
+        PhoneTask.ClearText -> simpleAction("Clear text") { session.clearFocusedText() }
+        is PhoneTask.WaitFor -> waitFor(task)
+    }
+
+    private fun longPress(task: PhoneTask.LongPress): Outcome {
+        val tree = session.captureTree() ?: return Outcome.Failed("I cannot see the screen right now.")
+        val node = NodeFinder.findTapTarget(tree, task.label)
+            ?: return Outcome.Failed("I could not find \"${task.label}\" on the screen.")
+        val x = node.bounds.centerX; val y = node.bounds.centerY
+        if (!session.longPress(x, y)) return Outcome.Failed("The long-press gesture could not be dispatched.")
+        sleeper(settleMs)
+        return Outcome.Success("Long-pressed \"${task.label}\".")
+    }
+
+    private fun treeContains(node: UiNode, text: String): Boolean =
+        (node.displayText?.contains(text, ignoreCase = true) == true) ||
+            node.children.any { treeContains(it, text) }
+
+    private fun waitFor(task: PhoneTask.WaitFor): Outcome {
+        repeat(20) {
+            val tree = session.captureTree()
+            if (tree != null && NodeFinder.findTapTarget(tree, task.text) != null || treeContains(tree, task.text)) {
+                return Outcome.Success("\"${task.text}\" is now visible.")
+            }
+            sleeper(500)
+        }
+        return Outcome.Failed("\"${task.text}\" did not appear within 10 seconds.")
     }
 
     private fun swipe(task: PhoneTask.Swipe): Outcome {
