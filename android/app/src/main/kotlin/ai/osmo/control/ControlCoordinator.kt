@@ -190,7 +190,17 @@ class ControlCoordinator(
             val verdict = ActionPolicy.verdict(task)
             when {
                 verdict == ActionPolicy.PolicyVerdict.FORBIDDEN -> messages += refusedMessage(task)
-                verdict == ActionPolicy.PolicyVerdict.GRANTED -> messages += executedMessage(task)
+                verdict == ActionPolicy.PolicyVerdict.GRANTED -> {
+                    val message = executedMessage(task)
+                    messages += message
+                    // Multi-step: fresh observation happens inside each
+                    // verified execution; a failed step stops the sequence
+                    // instead of blindly continuing on a wrong screen.
+                    if (lastVerified?.outcome is TaskExecutor.Outcome.Failed && index < tasks.size - 1) {
+                        messages += "Stopped here because that step failed; remaining steps were not run."
+                        return messages
+                    }
+                }
                 else -> {
                     if (grantAll) {
                         messages += executedMessage(task)
@@ -267,6 +277,7 @@ class ControlCoordinator(
         PhoneTask.Submit -> "submit the focused field"
         PhoneTask.ClearText -> "clear the focused field"
         is PhoneTask.WaitFor -> "wait for \"${task.text}\""
+        is PhoneTask.TapIndex -> "tap element ${task.index}"
     }
 
     private fun outcomeText(outcome: TaskExecutor.Outcome): String {
