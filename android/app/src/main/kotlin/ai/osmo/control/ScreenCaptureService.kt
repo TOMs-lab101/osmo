@@ -80,9 +80,11 @@ class ScreenCaptureService : Service() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         windowManager.defaultDisplay.getRealMetrics(metrics)
-        // Half resolution is plenty for UI understanding and halves memory.
-        val width = (metrics.widthPixels / 2).coerceAtLeast(320)
-        val height = (metrics.heightPixels / 2).coerceAtLeast(320)
+        // Half resolution normally; quarter on low-RAM devices (2GB class).
+        val activityManager = getSystemService(android.app.ActivityManager::class.java)
+        val divisor = if (activityManager?.isLowRamDevice == true) 4 else 2
+        val width = (metrics.widthPixels / divisor).coerceAtLeast(320)
+        val height = (metrics.heightPixels / divisor).coerceAtLeast(320)
         val density = metrics.densityDpi
 
         thread = HandlerThread("osmo-capture").also { it.start() }
