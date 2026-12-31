@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
         val conversationViewModel = obtainViewModel(ConversationViewModel::class.java, factory)
         val settingsViewModel = obtainViewModel(SettingsViewModel::class.java, factory)
         setContent {
-            OsmoApp(conversationViewModel, settingsViewModel)
+            OsmoApp(conversationViewModel, settingsViewModel, (application as OsmoApplication).historyRepository)
         }
     }
 
