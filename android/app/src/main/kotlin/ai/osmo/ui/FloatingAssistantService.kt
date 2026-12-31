@@ -64,6 +64,12 @@ class FloatingAssistantService : Service() {
         bubble = button
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // App swiped away: don't leave an orphan bubble running.
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         bubble?.let { runCatching { windowManager?.removeView(it) } }
         bubble = null
