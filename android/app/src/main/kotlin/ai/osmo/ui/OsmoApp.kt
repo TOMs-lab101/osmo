@@ -110,6 +110,17 @@ private fun OsmoScreen(
             onSettingsClick = { showSettings.value = true },
         )
         ConversationArea(state.messages, Modifier.weight(1f))
+        if (state.timeline.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                state.timeline.takeLast(5).forEach { line ->
+                    Text(
+                        text = "› $line",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        }
         if (state.isThinking) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
