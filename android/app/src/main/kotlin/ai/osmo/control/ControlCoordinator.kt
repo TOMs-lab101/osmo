@@ -286,6 +286,7 @@ class ControlCoordinator(
         is PhoneTask.WaitFor -> "wait for \"${task.text}\""
         is PhoneTask.TapIndex -> "tap element ${task.index}"
         is PhoneTask.TapSequence -> "tap ${task.labels.joinToString(" ")}"
+        is PhoneTask.InspectScreen -> "inspect the screen"
     }
 
     private fun outcomeText(outcome: TaskExecutor.Outcome): String {
