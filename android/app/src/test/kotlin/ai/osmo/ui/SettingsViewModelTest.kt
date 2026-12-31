@@ -1,11 +1,6 @@
 package ai.osmo.ui
 
 import ai.osmo.provider.ApiProtocol
-import ai.osmo.provider.ConnectionStatus
-import ai.osmo.provider.ConnectionStatus.Failed
-import ai.osmo.provider.ConnectionStatus.Idle
-import ai.osmo.provider.ConnectionStatus.Ok
-import ai.osmo.provider.ConnectionStatus.Testing
 import ai.osmo.provider.ConversationMessage
 import ai.osmo.provider.FakeHttpServer
 import ai.osmo.provider.FakeSharedPreferences
@@ -25,7 +20,6 @@ import ai.osmo.provider.ToolDefinition
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.testScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
