@@ -11,7 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "ai.osmo"
-        minSdk = 28
+        minSdk = 26
         versionCode = 1
         versionName = "0.1.0"
     }
