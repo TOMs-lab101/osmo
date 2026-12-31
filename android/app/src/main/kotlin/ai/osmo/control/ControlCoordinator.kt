@@ -260,6 +260,7 @@ class ControlCoordinator(
         PhoneTask.Back -> "go back"
         is PhoneTask.TypeText -> "type \"${task.text}\""
         PhoneTask.ObserveScreen -> "look at the screen"
+        is PhoneTask.Swipe -> "swipe ${task.direction.name.lowercase()}"
     }
 
     private fun outcomeText(outcome: TaskExecutor.Outcome): String {
