@@ -88,7 +88,7 @@ jobs:
             adb wait-for-device
             adb shell getprop sys.boot_completed | grep -q 1
             echo "EMULATOR_BOOTED" | tee emulator-artifacts/stage.txt
-            ./android/gradlew -p android :app:connectedDebugAndroidTest --no-parallel -Dorg.gradle.jvmargs="-Xmx2g"
+            "$GITHUB_WORKSPACE/android/gradlew" -p "$GITHUB_WORKSPACE/android" :app:connectedDebugAndroidTest --no-parallel -Dorg.gradle.jvmargs="-Xmx2g"
             echo "E2E_TESTS_PASSED" | tee -a ../emulator-artifacts/stage.txt
             adb logcat -d > ../emulator-artifacts/logcat.txt
             adb exec-out screencap -p > ../emulator-artifacts/final.png
