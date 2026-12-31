@@ -591,6 +591,9 @@ class ConversationViewModel(
      * live accessibility service. Fails closed (throws) when the service is not
      * bound, which the runtime turns into an honest tool failure.
      */
+    /** Pending approval description for the Approvals section, if any. */
+    fun pendingApproval(): String? = coordinator?.pendingApprovalDescription()
+
     private fun controlCoordinatorProvider(): ControlCoordinator {
         val service = OsmoAccessibilityService.instance
             ?: throw IllegalStateException(
