@@ -25,6 +25,13 @@ class VisionObservationTest {
     }
 
     @Test
+    fun `stale frames are rejected`() {
+        assertTrue(VisionObservation.isFresh(1_000L, 5_000L))
+        assertFalse(VisionObservation.isFresh(1_000L, 60_000L))
+        assertFalse(VisionObservation.isFresh(0L, 5_000L))
+    }
+
+    @Test
     fun `no consent session means no screenshot`() {
         // No capture service running in unit tests: must return null, never fabricate.
         assertNull(VisionObservation.screenshotIfNeeded(null))
