@@ -37,6 +37,7 @@ sealed class PhoneTask {
     data class WaitFor(val text: String) : PhoneTask()
     /** Tap element [index] from the latest observation; [fingerprint] must
      *  still match the live screen or the index is stale and rejected. */
+    data class TapSequence(val labels: List<String>) : PhoneTask()
     data class TapIndex(val index: Int, val fingerprint: String) : PhoneTask()
 }
 
