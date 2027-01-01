@@ -103,6 +103,25 @@ object CommandParser {
                 return tasks
             }
 
+        // "open <app> and (send|message) <recipient> <message> [message]"
+        Regex("^open\\s+(\\S+)\\s+and\\s+(?:send|message|text)\\s+(\\S+)\\s+(.+?)(?:\\s+message)?$", RegexOption.IGNORE_CASE)
+            .matchEntire(text)?.let { m ->
+                return listOf(
+                    PhoneTask.OpenApp(m.groupValues[1]),
+                    PhoneTask.FindAndTap(m.groupValues[2]),
+                    PhoneTask.TypeText(m.groupValues[3].trim()),
+                )
+            }
+        // "open <app> and <anything else>": app is first token only,
+        // remainder goes to LLM loop via null fallback handled by caller
+        // when it cannot parse; never treat whole sentence as app name.
+        Regex("^open\\s+(\\S+)\\s+and\\s+(.+)$", RegexOption.IGNORE_CASE)
+            .matchEntire(text)?.let { m ->
+                val rest = parse(m.groupValues[2].trim())
+                if (rest != null) return listOf(PhoneTask.OpenApp(m.groupValues[1])) + rest
+                return listOf(PhoneTask.OpenApp(m.groupValues[1]))
+            }
+
         val chunks = text.split(Regex("\\s+and\\s+", RegexOption.IGNORE_CASE))
             .map { it.trim() }
             .filter { it.isNotEmpty() }
