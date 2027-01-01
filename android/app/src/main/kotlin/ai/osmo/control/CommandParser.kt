@@ -32,6 +32,29 @@ object CommandParser {
         // "open " prefix. Every chunk must parse on its own; when any chunk
         // fails, the whole text falls back to one single command — so free
         // text such as "type dinner and wine" is not mangled.
+        // General intent extraction: "<verb> <query> (in|on) <app>" and
+        // "open <app> and (search|look for|find) <query>" — query is only
+        // the object, never the whole sentence.
+        Regex("^(?:search|find|look for|play)\s+(?:for\\s+)?(.+?)\\s+(?:in|on)\\s+(.+)$", RegexOption.IGNORE_CASE)
+            .matchEntire(text)?.let { m ->
+                val query = m.groupValues[1].trim().removeSuffix(" videos").trim()
+                val app = m.groupValues[2].trim()
+                if (query.isNotEmpty() && app.isNotEmpty()) {
+                    return if (app.equals("google", true)) listOf(PhoneTask.WebSearch(query))
+                    else listOf(PhoneTask.OpenApp(app), PhoneTask.FindAndTap("Search"),
+                        PhoneTask.TypeText(query), PhoneTask.Submit)
+                }
+            }
+        Regex("^open\\s+(.+?)\\s+and\\s+(?:search|look for|find)\\s+(?:for\\s+)?(.+)$", RegexOption.IGNORE_CASE)
+            .matchEntire(text)?.let { m ->
+                val app = m.groupValues[1].trim()
+                val query = m.groupValues[2].trim()
+                if (app.isNotEmpty() && query.isNotEmpty()) {
+                    return listOf(PhoneTask.OpenApp(app), PhoneTask.FindAndTap("Search"),
+                        PhoneTask.TypeText(query), PhoneTask.Submit)
+                }
+            }
+
         // "open YouTube search tom" / "open Google and search Apple":
         // app + query are separate, never an app named "YouTube search tom".
         Regex("^open\\s+(.+?)\\s+(?:and\\s+)?search\\s+(?:for\\s+)?(.+)$", RegexOption.IGNORE_CASE)
