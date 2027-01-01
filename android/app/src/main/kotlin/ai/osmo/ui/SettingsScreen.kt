@@ -125,10 +125,15 @@ fun SettingsScreen(
             // Provider form (add or edit)
             // --------------------------------------------------------------
             SectionLabel("Permissions")
-            val accessibilityOn = ai.osmo.control.OsmoAccessibilityService.instance != null
+            val connected = ai.osmo.control.OsmoAccessibilityService.instance != null
+            val enabledInSettings = ai.osmo.control.PermissionChecker.check(context).accessibility
+            val accessibilityOn = connected
             Text(
-                if (accessibilityOn) "Phone control: on. Osmo can observe and operate the screen, with approval for sensitive actions."
-                else "Phone control: off. Enable Osmo in Accessibility settings so it can observe and operate the screen.",
+                when {
+                    connected -> "Phone control: connected. Osmo can observe and operate the screen, with approval for sensitive actions."
+                    enabledInSettings -> "Phone control: enabled in Settings but not connected (Android/MIUI stopped the service). Toggle it off and on once, or exempt OSMO from battery optimization."
+                    else -> "Phone control: off. Enable Osmo in Accessibility settings so it can observe and operate the screen."
+                },
                 color = InkSecondary, fontSize = 13.sp,
             )
             if (!accessibilityOn) {
