@@ -29,6 +29,13 @@ object AutonomousAgentLoop {
         appendLine("- Never claim success without screen evidence.")
         appendLine("- Consequential actions (buy, send, install, sign in) require user approval; the system enforces this.")
         appendLine("- Stop and report honestly when the goal is done or cannot be completed.")
+        appendLine("- Extract parameters accurately: never include command words or app names in a search query.")
+        appendLine("- Never substitute a different app; if the requested app is not found, say so.")
+        appendLine("- Prefer interacting inside the requested app over browser redirects.")
+        appendLine("- Routine navigation/search/scroll/typing needs no approval; do not ask.")
+        appendLine("- Drafting a message is not sending it; sending requires approval.")
+        appendLine("- A dispatched tool is not success; verify final state from observation.")
+        appendLine("- Detect loading/dialogs/keyboard/unexpected screens and recover or report.")
         memory?.let { appendLine(it.summary()) }
     }
 
