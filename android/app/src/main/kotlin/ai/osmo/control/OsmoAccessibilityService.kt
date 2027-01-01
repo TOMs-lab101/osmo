@@ -310,20 +310,27 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
         val exact = launchables.firstOrNull {
             it.loadLabel(pm).toString().trim().lowercase() == normalized
         }
-        val inLabel = launchables.firstOrNull {
-            it.loadLabel(pm).toString().trim().lowercase().contains(normalized)
+        // Prefix match only, and only when unambiguous. Substring/package
+        // matching silently substituted different apps (Blueprint ->
+        // unrelated app); never substitute.
+        val prefix = launchables.filter {
+            it.loadLabel(pm).toString().trim().lowercase().startsWith(normalized)
         }
-        val inPackage = launchables.firstOrNull {
-            it.activityInfo.packageName.lowercase().contains(normalized)
-        }
-
-        val target = exact ?: inLabel ?: inPackage ?: return null
+        val target = exact ?: prefix.singleOrNull() ?: return null
         return pm.getLaunchIntentForPackage(target.activityInfo.packageName)
     }
 
     override fun typeText(text: String): Boolean {
         val root = rootInActiveWindow ?: return false
-        val target = findEditable(root) ?: return false
+        var target = findEditable(root)
+        if (target == null) {
+            // Tap the first editable field to focus it, then re-observe.
+            val editable = findFirstEditable(root) ?: return false
+            editable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            Thread.sleep(400)
+            val fresh = rootInActiveWindow ?: return false
+            target = findEditable(fresh) ?: findFirstEditable(fresh) ?: return false
+        }
         // Real typing appends; preserve whatever is already in the field.
         val existing = target.text?.toString() ?: ""
         val args = Bundle().apply {
@@ -347,6 +354,15 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             findEditable(child)?.let { return it }
+        }
+        return null
+    }
+
+    private fun findFirstEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isEditable && node.isVisibleToUser) return node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            findFirstEditable(child)?.let { return it }
         }
         return null
     }
