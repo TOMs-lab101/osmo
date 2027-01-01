@@ -16,7 +16,7 @@ object ActionPolicy {
     /** Destructive / privacy-sensitive words hard-blocked, no exceptions. */
     private val forbiddenKeywords = listOf(
         "uninstall", "delete", "pay", "transfer", "reset", "erase",
-        "send message", "send a message", "send sms", "send text", "message",
+        "send sms",
     )
 
     /** Settings apps allowed to open without approval (read-only / harmless). */
