@@ -68,6 +68,15 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
         }
     }
 
+    /** Audible cue when OSMO pauses for approval. */
+    fun playApprovalSound() {
+        try {
+            val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 80)
+            tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 250)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tone.release() }, 400)
+        } catch (t: Exception) { /* sound is best-effort */ }
+    }
+
     override fun onInterrupt() {
         // Nothing cached to drop; the next capture simply samples live again.
     }
