@@ -354,9 +354,22 @@ class TaskExecutor(
         val staleness = TreeSignature.ofWithPackage(nowTree) !=
             TreeSignature.ofWithPackage(matchedTree)
         if (staleness) {
-            return Outcome.Failed(
-                "The screen changed while I was checking it, so I did not act.",
-            )
+            // Live feeds (YouTube/Spotify) change constantly; a changed
+            // signature is normal, not a reason to abort the whole task.
+            // Re-locate the target on the fresh tree and continue.
+            val relocated = nowTree?.let { NodeFinder.findTapTarget(it, task.label) }
+                ?: return Outcome.Failed(
+                    "The screen changed and \"${task.label}\" is no longer visible.",
+                )
+            val guard = SensitiveScreenGuard.inspect(nowTree, fg)
+            if (guard is SensitiveScreenGuard.Verdict.Blocked) return Outcome.Failed(guard.reason)
+            if (!session.tap(relocated.bounds.centerX, relocated.bounds.centerY))
+                return Outcome.Failed("Tap on \"${task.label}\" could not be dispatched.")
+            sleeper(settleMs)
+            val afterRelocated = TreeSignature.of(session.captureTree())
+            return if (afterRelocated != TreeSignature.of(nowTree))
+                Outcome.Success("Tapped \"${task.label}\" and the screen changed accordingly.")
+            else Outcome.NoVisibleChange("I tapped \"${task.label}\" but no visible change.")
         }
 
         // P1: the context-aware guard runs on this freshly captured tree,
