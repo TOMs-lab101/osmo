@@ -250,6 +250,7 @@ class ControlCoordinator(
                             expiresAtMs = clock() + approvalTtlMs,
                         )
                         messages += askMessage(task)
+                        (session as? OsmoAccessibilityService)?.playApprovalSound()
                         if (tasks.size > index + 1) {
                             messages += "I will do nothing further until you reply to this approval."
                         }
