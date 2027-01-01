@@ -387,8 +387,15 @@ class TaskExecutor(
             )
         }
         sleeper(settleMs)
-        val after = session.captureTree()
-        val afterSig = TreeSignature.of(after)
+        var after = session.captureTree()
+        var afterSig = TreeSignature.of(after)
+        // Search UI often animates in after settle; poll briefly before
+        // declaring no visible change.
+        var polls = 0
+        while (afterSig == before && polls < 6) {
+            sleeper(500); polls++
+            after = session.captureTree(); afterSig = TreeSignature.of(after)
+        }
         if (isWifiTask(task.label)) {
             // P3: the destination for a Wi-Fi tap must carry Wi-Fi-specific
             // evidence — the generic "screen changed" check alone can accept
