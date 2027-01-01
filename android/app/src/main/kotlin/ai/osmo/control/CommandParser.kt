@@ -35,7 +35,7 @@ object CommandParser {
         // General intent extraction: "<verb> <query> (in|on) <app>" and
         // "open <app> and (search|look for|find) <query>" — query is only
         // the object, never the whole sentence.
-        Regex("^(?:search|find|look for|play)\s+(?:for\\s+)?(.+?)\\s+(?:in|on)\\s+(.+)$", RegexOption.IGNORE_CASE)
+        Regex("^(?:search|find|look for|play)\\s+(?:for\\s+)?(.+?)\\s+(?:in|on)\\s+(.+)$", RegexOption.IGNORE_CASE)
             .matchEntire(text)?.let { m ->
                 val query = m.groupValues[1].trim().removeSuffix(" videos").trim()
                 val app = m.groupValues[2].trim()
