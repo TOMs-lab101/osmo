@@ -91,6 +91,18 @@ object CommandParser {
                 )
             }
 
+        // "open <app> <section> and <action>" / "open <app> <section>":
+        // section is a tab inside the app, not part of the app name.
+        Regex("^open\\s+(\\S+)\\s+(shorts|status|chats|calls|home|search|library|profile)\\b(.*)$", RegexOption.IGNORE_CASE)
+            .matchEntire(text)?.let { m ->
+                val app = m.groupValues[1].trim()
+                val section = m.groupValues[2].trim()
+                val rest = m.groupValues[3].trim().removePrefix("and").trim()
+                val tasks = mutableListOf<PhoneTask>(PhoneTask.OpenApp(app), PhoneTask.FindAndTap(section))
+                if (rest.startsWith("scroll", true)) tasks += PhoneTask.Scroll(ScrollDirection.DOWN)
+                return tasks
+            }
+
         val chunks = text.split(Regex("\\s+and\\s+", RegexOption.IGNORE_CASE))
             .map { it.trim() }
             .filter { it.isNotEmpty() }
