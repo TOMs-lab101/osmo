@@ -255,7 +255,7 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
 
         val intent = when {
             normalized == "settings" || normalized == "system settings" ||
-                normalized == "modernized settings" || normalized.contains("settings") ->
+                normalized == "modernized settings" ->
                 Intent(Settings.ACTION_SETTINGS)
             else -> matchLauncherIntent(normalized)
                 ?: return false
