@@ -83,6 +83,7 @@ fun OsmoApp(
             onScheduled = { overlay = "history" },
             onPlugins = { overlay = "plugins" },
             onImages = { overlay = "apps" },
+            approvalsBadge = if (conversationViewModel.pendingApproval() != null) 1 else 0,
         )
     }
 }
@@ -128,16 +129,20 @@ private fun ChatScreen(vm: ConversationViewModel, settings: SettingsViewModel, o
     var liveOpen by remember { mutableStateOf(false) }
     var attachOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().imePadding()) {
-        // Header: sidebar | model pill pop-out | live icon alone top-right
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            CircleBtn("☰", openSidebar); Spacer(Modifier.width(10.dp))
-            Box {
+        // Header mockup: panel icon | centered model pill | live waveform
+        Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+            IconCircleBtn("panel", openSidebar)
+            Box(Modifier.align(Alignment.Center)) {
                 var menu by remember { mutableStateOf(false) }
                 val label = vm.selectedModel?.identity?.modelId?.value ?: "No model"
-                Row(Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { menu = true }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, maxLines = 1)
-                    Text("  ⌄", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
+                    .clickable { menu = true }.padding(horizontal = 16.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (vm.selectedModel != null) Box(Modifier.size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface))
+                    Text((if (vm.selectedModel != null) "  " else "") + label, color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    OsmoIcon("chevron", MaterialTheme.colorScheme.onSurfaceVariant, 16.dp)
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     val models = settingsState.models.values.flatten()
@@ -149,10 +154,31 @@ private fun ChatScreen(vm: ConversationViewModel, settings: SettingsViewModel, o
                     }
                 }
             }
-            Spacer(Modifier.weight(1f))
-            CircleBtn("∿") { liveOpen = true }
+            Box(Modifier.align(Alignment.CenterEnd)) { IconCircleBtn("waveform") { liveOpen = true } }
         }
-        ConversationArea(state.messages, state.isThinking, Modifier.weight(1f))
+        if (state.messages.isEmpty() && !state.isThinking) {
+            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp)) {
+                Spacer(Modifier.weight(0.55f))
+                Text("What can OSMO", color = MaterialTheme.colorScheme.onBackground, fontSize = 34.sp,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterHorizontally))
+                Text("do for you?", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 34.sp,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterHorizontally))
+                Spacer(Modifier.weight(1f))
+                listOf(Triple("play", "Search badminton in YouTube", "Search badminton in YouTube"),
+                    Triple("draft", "Draft a WhatsApp message", "Open WhatsApp and draft a message"),
+                    Triple("sparkle", "Explain recursion simply", "Explain recursion simply"),
+                    Triple("shield", "What needs my approval?", "What needs my approval?")).forEach { (icon, label, prompt) ->
+                    Row(Modifier.fillMaxWidth().clickable { vm.onDraftChange(prompt); vm.sendMessage() }
+                        .padding(vertical = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OsmoIcon(icon, MaterialTheme.colorScheme.onSurfaceVariant, 21.dp)
+                        Text(label, color = MaterialTheme.colorScheme.onBackground, fontSize = 17.sp,
+                            fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 16.dp))
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+        } else ConversationArea(state.messages, state.isThinking, Modifier.weight(1f))
         if (state.timeline.isNotEmpty() || state.isThinking) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
                 .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp)) {
@@ -165,14 +191,6 @@ private fun ChatScreen(vm: ConversationViewModel, settings: SettingsViewModel, o
                 }
                 state.timeline.takeLast(5).forEach {
                     Text("› $it", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
-            }
-        }
-        if (state.messages.isEmpty() && !state.isThinking) {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                Text("What can OSMO do?", color = MaterialTheme.colorScheme.onBackground, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                listOf("Search badminton in YouTube", "Open WhatsApp and draft a message", "What is on my screen?")
-                    .forEach { s -> Text(s, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().clickable { vm.onDraftChange(s) }.padding(vertical = 10.dp)) }
             }
         }
         Composer(state.draft, vm::onDraftChange, vm::sendMessage, state.isThinking, vm::cancelActiveTurn) { attachOpen = true }
@@ -211,7 +229,7 @@ private fun Composer(draft: String, onChange: (String) -> Unit, onSend: () -> Un
         .background(MaterialTheme.colorScheme.surface)
         .border(1.dp, MaterialTheme.colorScheme.outline, shape).padding(6.dp),
         verticalAlignment = Alignment.Bottom) {
-        CircleBtn("+", onAttach)
+        IconCircleBtn("plus", onAttach)
         if (thinking) {
             Row(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 OrthographicDotOrb(size = 20.dp)
@@ -230,7 +248,7 @@ private fun Composer(draft: String, onChange: (String) -> Unit, onSend: () -> Un
             Box(Modifier.size(44.dp).clip(CircleShape)
                 .background(if (draft.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
                 .clickable(enabled = draft.isNotBlank(), onClick = onSend), contentAlignment = Alignment.Center) {
-                Text("↑", color = MaterialTheme.colorScheme.onPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                OsmoIcon("arrow", MaterialTheme.colorScheme.onPrimary, 20.dp)
             }
         }
     }
