@@ -103,6 +103,13 @@ object CommandParser {
                 return tasks
             }
 
+        // "open <app> and draft/write message to <recipient> saying <text>" (no send)
+        Regex("^open\\s+(\\S+)\\s+and\\s+(?:draft|write)(?: a)? message to\\s+(.+?)\\s+(?:saying|that)\\s+(.+)$", RegexOption.IGNORE_CASE)
+            .matchEntire(text)?.let { m ->
+                return listOf(PhoneTask.OpenApp(m.groupValues[1]),
+                    PhoneTask.FindAndTap(m.groupValues[2].trim()),
+                    PhoneTask.TypeText(m.groupValues[3].trim()))
+            }
         // "open <app> and (send|message) <recipient> <message> [message]"
         Regex("^open\\s+(\\S+)\\s+and\\s+(?:send|message|text)\\s+(\\S+)\\s+(.+?)(?:\\s+message)?$", RegexOption.IGNORE_CASE)
             .matchEntire(text)?.let { m ->
@@ -117,9 +124,14 @@ object CommandParser {
         // when it cannot parse; never treat whole sentence as app name.
         Regex("^open\\s+(\\S+)\\s+and\\s+(.+)$", RegexOption.IGNORE_CASE)
             .matchEntire(text)?.let { m ->
-                val rest = parse(m.groupValues[2].trim())
+                val restText = m.groupValues[2].trim()
+                if (Regex("^(take|capture|click)( a| the)? (photo|picture|pic)$", RegexOption.IGNORE_CASE).matches(restText))
+                    return listOf(PhoneTask.OpenApp(m.groupValues[1]), PhoneTask.FindAndTap("Shutter"))
+                val rest = parse(restText)
                 if (rest != null) return listOf(PhoneTask.OpenApp(m.groupValues[1])) + rest
-                return listOf(PhoneTask.OpenApp(m.groupValues[1]))
+                // Never silently drop the remainder and report the whole
+                // task done: unparsed compound goes to the LLM loop.
+                return null
             }
 
         val chunks = text.split(Regex("\\s+and\\s+", RegexOption.IGNORE_CASE))
