@@ -47,6 +47,6 @@ class SystemPromptTest {
 
         val big = (1..10).map { Message(it.toLong(), MessageRole.USER, "x".repeat(1000)) }
         val byChars = SystemPrompt.selectContext(big, maxChars = 2500)
-        assertEquals(listOf(8L, 9L, 10L), byChars.map { it.id })
+        assertEquals(listOf(9L, 10L), byChars.map { it.id }) // 2 x 1000 chars fits 2500, 3 does not
     }
 }
