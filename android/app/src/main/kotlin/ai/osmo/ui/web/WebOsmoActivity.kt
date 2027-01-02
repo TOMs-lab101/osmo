@@ -49,7 +49,7 @@ class WebOsmoActivity : ComponentActivity() {
     private var lastPushedState: String? = null
     private var polling = false
     private val pollRunnable = object : Runnable {
-        override fun run() { if (polling) { pushState(); webView.postDelayed(this, 500) } }
+        override fun run() { if (polling) { pushState(); webView.postDelayed(this, 150) } }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -76,9 +76,11 @@ class WebOsmoActivity : ComponentActivity() {
                 override fun onPageFinished(view: WebView, url: String) {
                     // Real approval card logic (small asset; index.html is
                     // the preserved mockup and stays untouched).
-                    runCatching {
-                        val js = assets.open("osmo-ui/approval.js").bufferedReader().readText()
-                        view.evaluateJavascript(js, null)
+                    for (asset in listOf("osmo-ui/approval.js", "osmo-ui/ai.js")) {
+                        runCatching {
+                            val js = assets.open(asset).bufferedReader().readText()
+                            view.evaluateJavascript(js, null)
+                        }
                     }
                     lastPushedState = null; pushState()
                 }
@@ -135,6 +137,52 @@ class WebOsmoActivity : ComponentActivity() {
     private fun <T : ViewModel> obtain(c: Class<T>, f: ViewModelProvider.Factory): T =
         ViewModelProvider(this, f).get(c)
 
+    /** Catalog ids with a verified endpoint+adapter in this build. Others
+     *  must use Custom endpoint; never fake-connected. */
+    private val verifiedCatalog = mapOf(
+        "openrouter" to Triple("OpenRouter", "https://openrouter.ai/api/v1", "OPENAI_COMPATIBLE"),
+        "fireworks" to Triple("Fireworks AI", "https://api.fireworks.ai/inference/v1", "OPENAI_COMPATIBLE"),
+        "anthropic" to Triple("Anthropic", "https://api.anthropic.com", "ANTHROPIC_NATIVE"),
+        "deepseek" to Triple("DeepSeek", "https://api.deepseek.com", "OPENAI_COMPATIBLE"),
+        "nvidia-nim" to Triple("NVIDIA NIM", "https://integrate.api.nvidia.com/v1", "OPENAI_COMPATIBLE"),
+        "gemini" to Triple("Gemini", "https://generativelanguage.googleapis.com", "GEMINI_NATIVE"),
+        "huggingface" to Triple("HuggingFace", "https://router.huggingface.co/v1", "OPENAI_COMPATIBLE"),
+        "openai-api" to Triple("OpenAI API", "https://api.openai.com/v1", "OPENAI_COMPATIBLE"),
+        "groq" to Triple("Groq", "https://api.groq.com/openai/v1", "OPENAI_COMPATIBLE"),
+        "mistral" to Triple("Mistral AI", "https://api.mistral.ai/v1", "OPENAI_COMPATIBLE"),
+        "xai" to Triple("xAI", "https://api.x.ai/v1", "OPENAI_COMPATIBLE"),
+        "xai-grok" to Triple("xAI", "https://api.x.ai/v1", "OPENAI_COMPATIBLE"),
+    )
+
+    private fun providersJson(): JSONArray {
+        val st = settings.uiState.value
+        val arr = JSONArray()
+        st.providers.forEach { cfg ->
+            val status = when (val cs = st.connectionStatus[cfg.id]) {
+                is ai.osmo.ui.ConnectionStatus.Ok -> "Connected · ${cs.discoveredCount} models"
+                is ai.osmo.ui.ConnectionStatus.Testing -> "Testing…"
+                is ai.osmo.ui.ConnectionStatus.Failed -> "Failed: ${cs.detail}"
+                else -> if (st.credentialPresent[cfg.id] == true) "Key saved · not tested" else "No key"
+            }
+            val models = JSONArray()
+            (st.models[cfg.id] ?: emptyList()).distinctBy { it.identity.modelId.value }.forEach { m ->
+                models.put(JSONObject()
+                    .put("id", m.identity.modelId.value)
+                    .put("supportsTools", m.supportsTools ?: JSONObject.NULL)
+                    .put("contextTokens", m.contextTokens ?: JSONObject.NULL))
+            }
+            arr.put(JSONObject()
+                .put("id", cfg.id).put("name", cfg.displayName)
+                .put("baseUrl", cfg.apiBaseUrl).put("protocol", cfg.protocol.name)
+                .put("hasKey", st.credentialPresent[cfg.id] == true)
+                .put("status", status)
+                .put("active", st.activeConfigId == cfg.id)
+                .put("defaultModel", cfg.defaultModel ?: JSONObject.NULL)
+                .put("models", models))
+        }
+        return arr
+    }
+
     private fun stateJson(): String {
         val s = conversation.uiState
         val msgs = JSONArray()
@@ -142,13 +190,22 @@ class WebOsmoActivity : ComponentActivity() {
             msgs.put(JSONObject().put("role", if (m.role == MessageRole.USER) "user" else "ai").put("text", m.text))
         }
         val sel = conversation.selectedModel
+        val timeline = JSONArray(); s.timeline.forEach { timeline.put(it) }
+        val aiState = when {
+            !s.isThinking -> JSONObject.NULL
+            s.timeline.lastOrNull() == "Running tool" -> "tool"
+            else -> "thinking"
+        }
         return JSONObject()
             .put("type", "state")
             .put("streaming", s.isThinking)
-            .put("aiState", if (s.isThinking) "working" else JSONObject.NULL)
+            .put("aiState", aiState)
+            .put("timeline", timeline)
             .put("messages", msgs)
             .put("model", sel?.identity?.modelId?.value ?: "No model")
             .put("provider", sel?.identity?.providerId?.value ?: "")
+            .put("providers", providersJson())
+            .put("verifiedCatalog", JSONArray(verifiedCatalog.keys.toList()))
             .put("approval", conversation.pendingApprovalInfo()?.let { a ->
                 JSONObject().put("id", a.id).put("title", a.description)
                     .put("remaining", a.remainingSteps).put("expiresInMs", ((a.expiresInMs + 4999) / 5000) * 5000)
@@ -215,6 +272,73 @@ class WebOsmoActivity : ComponentActivity() {
                 settings.submitProvider()
                 pushState()
             }
+        }
+
+
+        /** Runs [block] on UI thread and returns its result to JS (honest toast). */
+        private fun uiSync(block: () -> String): String {
+            var result = "error:timeout"
+            val latch = java.util.concurrent.CountDownLatch(1)
+            runOnUiThread { try { result = block() } catch (e: Exception) { result = "error:" + (e.message ?: "failed") } finally { latch.countDown() } }
+            latch.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            return result
+        }
+
+        private fun submitForm(name: String, url: String, protocolName: String, model: String, key: String, existingId: String?): String {
+            val protocol = runCatching { ai.osmo.provider.ApiProtocol.valueOf(protocolName) }
+                .getOrDefault(ai.osmo.provider.ApiProtocol.OPENAI_COMPATIBLE)
+            if (existingId != null) settings.editProvider(existingId)
+            else { settings.cancelEdit() }
+            settings.onProviderNameChange(name)
+            settings.onBaseUrlChange(url)
+            settings.onProtocolChange(protocol)
+            settings.onDefaultModelChange(model)
+            settings.onApiKeyChange(key)
+            settings.submitProvider()
+            val err = settings.uiState.value.formError
+            if (err != null) return "error:$err"
+            val cfg = settings.uiState.value.providers.firstOrNull {
+                it.displayName.equals(name, true) || it.id == existingId
+            } ?: return "error:Provider was not saved"
+            if (model.isNotBlank()) {
+                settings.onManualDraftChange(cfg.id, model); settings.submitManualModel(cfg.id)
+            }
+            settings.testConnection(cfg.id)
+            lastPushedState = null; pushState()
+            return "ok:${cfg.id}"
+        }
+
+        @JavascriptInterface fun addCatalogKey(catalogId: String, key: String): String {
+            val v = verifiedCatalog[catalogId]
+                ?: return "error:No verified endpoint for this provider yet — use Custom endpoint with its real URL"
+            if (key.isBlank()) return "error:Paste a key first"
+            return uiSync {
+                val existing = settings.uiState.value.providers.firstOrNull {
+                    it.displayName.equals(v.first, true)
+                }
+                submitForm(v.first, existing?.apiBaseUrl ?: v.second, v.third,
+                    existing?.defaultModel ?: "", key, existing?.id)
+            }
+        }
+
+        @JavascriptInterface fun saveEndpoint(existingId: String, name: String, url: String, mode: String, model: String, key: String): String {
+            if (name.isBlank() || url.isBlank()) return "error:Name and endpoint URL are required"
+            val protocol = if (mode.contains("Anthropic", true)) "ANTHROPIC_NATIVE"
+                else if (mode.contains("Gemini", true)) "GEMINI_NATIVE" else "OPENAI_COMPATIBLE"
+            return uiSync {
+                val existing = settings.uiState.value.providers.firstOrNull { it.id == existingId }
+                submitForm(name, url, protocol, model, key, existing?.id)
+            }
+        }
+
+        @JavascriptInterface fun testProvider(providerId: String): String = uiSync {
+            if (settings.uiState.value.providers.none { it.id == providerId }) "error:Provider not found"
+            else { settings.testConnection(providerId); lastPushedState = null; pushState(); "ok:testing" }
+        }
+
+        @JavascriptInterface fun removeKey(providerId: String): String = uiSync {
+            if (settings.uiState.value.providers.none { it.id == providerId }) "error:Provider not found"
+            else { settings.clearCredential(providerId); lastPushedState = null; pushState(); "ok:removed" }
         }
 
         @JavascriptInterface fun approve(id: Long) = decide(id, true)
