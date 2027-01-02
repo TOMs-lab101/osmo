@@ -104,12 +104,51 @@ class ConversationViewModel(
     var selectedModel by mutableStateOf<ModelInfo?>(null)
         private set
 
+    /** Active persisted thread; "main" is the original thread. */
+    @Volatile var activeHistoryId: String = HISTORY_CONVERSATION_ID
+        private set
+
+    /** Enabled user memories, injected into the system prompt. */
+    @Volatile private var userMemories: List<String> = emptyList()
+    fun setUserMemories(memories: List<String>) { userMemories = memories.take(50) }
+
+    fun newConversation() {
+        replaceActiveTurn()
+        activeHistoryId = "conv-" + System.currentTimeMillis()
+        engine.restore(emptyList())
+        engine.ensureNextIdAtLeast(System.currentTimeMillis())
+        uiStateData = uiState.copy(draft = "", messages = emptyList(), timeline = emptyList())
+    }
+
+    fun openConversation(id: String) {
+        if (id.isBlank() || id == activeHistoryId) return
+        replaceActiveTurn()
+        activeHistoryId = id
+        val repo = history ?: run {
+            engine.restore(emptyList()); uiStateData = uiState.copy(messages = emptyList()); return
+        }
+        uiScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val restored = repo.loadMessages(id)
+            if (activeHistoryId != id) return@launch
+            engine.restore(restored)
+            engine.ensureNextIdAtLeast(System.currentTimeMillis())
+            syncMessages()
+        }
+    }
+
+    fun deleteConversation(id: String) {
+        val repo = history ?: return
+        uiScope.launch(kotlinx.coroutines.Dispatchers.IO) { repo.deleteConversation(id) }
+        if (id == activeHistoryId) newConversation()
+    }
+
     init {
         history?.let { repo ->
             uiScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 val restored = repo.loadMessages(HISTORY_CONVERSATION_ID)
                 if (restored.isNotEmpty() && engine.messages.isEmpty()) {
                     engine.restore(restored)
+                    engine.ensureNextIdAtLeast(System.currentTimeMillis())
                     syncMessages()
                 }
             }
@@ -368,7 +407,10 @@ class ConversationViewModel(
                     providerId = selectedModel?.identity?.providerId?.value,
                     dateLine = java.text.SimpleDateFormat("EEE yyyy-MM-dd HH:mm", java.util.Locale.US)
                         .format(java.util.Date()),
-                    capabilityInstructions = PhoneToolCatalog.capabilityInstructions(),
+                    capabilityInstructions = PhoneToolCatalog.capabilityInstructions() +
+                        if (userMemories.isEmpty()) "" else
+                            "\n\nUser-saved memories (honour these preferences):\n" +
+                            userMemories.joinToString("\n") { "- " + it.take(300) },
                 )
             )),
             createdAtEpochMillis = System.currentTimeMillis(),
@@ -583,7 +625,8 @@ class ConversationViewModel(
         history?.let { repo ->
             val snapshot = visible
             uiScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                snapshot.forEach { repo.recordMessage(HISTORY_CONVERSATION_ID, it) }
+                val target = activeHistoryId
+                snapshot.forEach { repo.recordMessage(target, it) }
             }
         }
     }
