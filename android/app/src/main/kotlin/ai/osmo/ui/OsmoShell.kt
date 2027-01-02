@@ -4,6 +4,12 @@ import ai.osmo.ui.theme.osmoWindowClass
 import ai.osmo.ui.theme.OsmoWindowClass
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
@@ -133,42 +139,55 @@ private fun Sidebar(
     onScheduled: () -> Unit, onProjects: () -> Unit, onImages: () -> Unit, close: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
-    Column(modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
-        .statusBarsPadding().padding(20.dp)) {
+    var searchOpen by remember { mutableStateOf(false) }
+    // Opaque panel (mockup glass over black, but no text bleed-through on device):
+    // solid surface, no alpha. Insets keep Chat/AR clear of the nav bar.
+    Column(modifier.background(MaterialTheme.colorScheme.surface)
+        .statusBarsPadding().navigationBarsPadding()
+        .padding(horizontal = 20.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("OSMO", color = MaterialTheme.colorScheme.onSurface, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
-            IconCircleBtn("search") { /* search field below is always visible */ }
+            IconCircleBtn("search") { searchOpen = !searchOpen; if (!searchOpen) query = "" }
         }
-        Spacer(Modifier.height(14.dp))
-        androidx.compose.foundation.text.BasicTextField(
-            value = query, onValueChange = { query = it },
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
-            decorationBox = { inner -> Box { if (query.isEmpty()) Text("Search chats", color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } },
-        )
-        Spacer(Modifier.height(18.dp))
+        AnimatedVisibility(searchOpen, enter = expandVertically(), exit = shrinkVertically()) {
+            Column {
+                Spacer(Modifier.height(12.dp))
+                BasicTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 13.dp),
+                    decorationBox = { inner -> Box { if (query.isEmpty()) Text("Search chats", color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } },
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
         listOf(Triple("images", "Images", onImages), Triple("library", "Library", onLibrary),
             Triple("folder", "Projects", onProjects), Triple("clock", "Scheduled", onScheduled),
             Triple("plugins", "Plugins", onPlugins)).forEach { (icon, label, act) ->
-            Row(Modifier.fillMaxWidth().clickable { act(); close() }.padding(vertical = 13.dp),
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { act(); close() }
+                .padding(horizontal = 4.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 OsmoIcon(icon, MaterialTheme.colorScheme.onSurface, 24.dp)
                 Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp,
                     modifier = Modifier.padding(start = 18.dp))
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
         Text("Recents", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         val shown = recents.filter { query.isBlank() || it.contains(query, true) }
-        if (shown.isEmpty()) Text("No conversations yet", color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 12.dp))
-        shown.take(12).forEach { r ->
-            Text(r, color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
-                modifier = Modifier.fillMaxWidth().clickable { onRecent(r); close() }.padding(vertical = 11.dp))
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            if (shown.isEmpty()) Text(if (query.isBlank()) "No conversations yet" else "No matches",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
+            shown.take(30).forEach { r ->
+                Text(r, color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                        .clickable { onRecent(r); close() }.padding(horizontal = 4.dp, vertical = 10.dp))
+            }
         }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.clip(RoundedCornerShape(50)).background(OsmoTokens.Blue)
                 .clickable { onNewChat(); close() }.padding(horizontal = 22.dp, vertical = 14.dp)) {
