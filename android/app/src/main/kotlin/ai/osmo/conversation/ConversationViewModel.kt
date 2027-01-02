@@ -159,6 +159,12 @@ class ConversationViewModel(
         var job: Job? = null
     }
 
+    /** Image attached from + menu / camera, consumed by next turn only. */
+    @Volatile private var pendingImage: MessageContent.Image? = null
+    fun attachImage(base64: String, mime: String) {
+        if (base64.isNotBlank()) pendingImage = MessageContent.Image(base64Data = base64, mimeType = mime.ifBlank { "image/jpeg" })
+    }
+
     fun onDraftChange(text: String) {
         uiStateData = uiState.copy(draft = text)
     }
@@ -382,6 +388,17 @@ class ConversationViewModel(
                     },
                     content = buildList {
                         add(MessageContent.Text(ui.text))
+                        if (ui.id == turnKey) {
+                            val attached = pendingImage; pendingImage = null
+                            if (attached != null) {
+                                val model = selectedModel
+                                val visionCapable = model != null &&
+                                    (model.supportsVision == true ||
+                                        ai.osmo.routing.knownVisionModel(model.identity.modelId.value))
+                                if (visionCapable) add(attached)
+                                else uiStateData = uiState.copy(timeline = (uiState.timeline + "Attached image skipped: selected model is not vision-capable").takeLast(20))
+                            }
+                        }
                         if (ui.id == turnKey) {
                             val summary = OsmoAccessibilityService.instance?.observeScreen()
                             val image = ai.osmo.control.VisionObservation.screenshotIfNeeded(summary)
