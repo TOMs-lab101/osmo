@@ -294,7 +294,7 @@ class ConversationViewModelTest {
             safety = ToolSafety.PROTECTED_ACTION,
         )
         val call = ToolCallRequest(ToolCallId("c1"), "find_and_tap", JsonValue.ObjectValue(
-            mapOf("label" to JsonValue.StringValue("Display")),
+            mapOf("label" to JsonValue.StringValue("Send")),
         ))
         val provider = FakeProvider(
             { req, round ->
@@ -307,7 +307,7 @@ class ConversationViewModelTest {
         val coordinator = ControlCoordinator(
             session = FakeScreenSession().apply {
                 foreground = "com.android.settings"
-                treeSupplier = { TestTrees.node(children = listOf(TestTrees.row("Display"))) }
+                treeSupplier = { TestTrees.node(children = listOf(TestTrees.row("Send"))) }
             },
             screenHeightProvider = { 2400 },
             sleeper = { },
@@ -318,7 +318,7 @@ class ConversationViewModelTest {
         val gateway = ControlToolGateway { coordinator }
         val vm = buildVm(provider, UnconfinedTestDispatcher(testScheduler), ToolRegistry(listOf(tapper)), gateway)
         vm.selectModel(ModelInfo(model))
-        vm.onDraftChange("Please tap the Display row in settings")
+        vm.onDraftChange("Please tap the Send button")
         vm.sendMessage()
 
         // The turn ended at the approval boundary: no fake final answer, and the pause is surfaced.
