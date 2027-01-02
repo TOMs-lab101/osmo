@@ -3,6 +3,11 @@ package ai.osmo.ui.theme
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -15,9 +20,9 @@ import androidx.compose.ui.unit.dp
 
 // Mockup source of truth: pure black (default), white, or system. No tint.
 val AmbushBlack = Color(0xFF000000)
-val SurfaceGlass = Color(0xFF121316)
-val SurfaceGlassHigh = Color(0xFF1C1E22)
-val OutlineDim = Color(0xFF2A2D33)
+val SurfaceGlass = Color(0xFF101114)
+val SurfaceGlassHigh = Color(0xFF232529)
+val OutlineDim = Color(0xFF26282E)
 val InkPrimary = Color(0xFFFFFFFF)
 val InkSecondary = Color(0xFF9AA0A6)
 val SpiritTeal = Color(0xFFFFFFFF) // legacy name; accent is now ink, not teal
@@ -54,6 +59,13 @@ fun OsmoTheme(appearance: OsmoAppearance = OsmoAppearance.BLACK, content: @Compo
         OsmoAppearance.SYSTEM -> isSystemInDarkTheme()
     }
     CompositionLocalProvider(LocalOsmoDark provides dark) {
-        MaterialTheme(colorScheme = if (dark) BlackColors else WhiteColors, content = content)
+        MaterialTheme(colorScheme = if (dark) BlackColors else WhiteColors,
+            typography = Typography(
+                headlineLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 34.sp, letterSpacing = (-0.5).sp),
+                titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 26.sp, letterSpacing = (-0.4).sp),
+                bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 16.sp, lineHeight = 23.sp),
+                bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp),
+                labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
+            ), content = content)
     }
 }
