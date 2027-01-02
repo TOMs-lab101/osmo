@@ -29,6 +29,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import org.json.JSONArray
 import org.json.JSONObject
+import android.view.View
+import android.view.WindowManager
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 /**
  * Original mockup UI (assets/osmo-ui/index.html) in WebView, real backend
@@ -39,6 +43,11 @@ class WebOsmoActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private lateinit var conversation: ConversationViewModel
     private lateinit var settings: SettingsViewModel
+    private var lastPushedState: String? = null
+    private var polling = false
+    private val pollRunnable = object : Runnable {
+        override fun run() { if (polling) { pushState(); webView.postDelayed(this, 500) } }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,11 +82,27 @@ class WebOsmoActivity : ComponentActivity() {
             addJavascriptInterface(Bridge(), "OsmoBridge")
             loadUrl("file:///android_asset/osmo-ui/index.html")
         }
+        @Suppress("DEPRECATION")
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        webView.isFocusable = true
+        webView.isFocusableInTouchMode = true
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        // Nav insets: gesture bar (small) and 3-button bar (Redmi, taller)
+        // both reported as navigationBars inset; pad WebView + CSS var so
+        // composer/tab bar sit above system buttons. IME handled by adjustResize.
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { v, insets ->
+            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val bottom = if (ime.bottom > 0) 0 else nav.bottom
+            v.setPadding(0, 0, 0, bottom)
+            val density = resources.displayMetrics.density
+            val cssPx = (bottom / density).toInt()
+            webView.evaluateJavascript(
+                "document.documentElement.style.setProperty('--osmo-nav-bottom','0px')", null)
+            insets
+        }
         setContentView(webView)
-        // Poll real state -> JS (streaming, approvals). Cheap 400ms.
-        webView.post(object : Runnable {
-            override fun run() { pushState(); webView.postDelayed(this, 400) }
-        })
+        webView.requestFocus()
     }
 
     private fun <T : ViewModel> obtain(c: Class<T>, f: ViewModelProvider.Factory): T =
@@ -103,7 +128,10 @@ class WebOsmoActivity : ComponentActivity() {
 
     private fun pushState() {
         if (!::webView.isInitialized) return
-        val json = JSONObject.quote(stateJson())
+        val state = stateJson()
+        if (state == lastPushedState) return
+        lastPushedState = state
+        val json = JSONObject.quote(state)
         webView.evaluateJavascript("window.__osmoEvent && window.__osmoEvent($json)", null)
     }
 
@@ -185,5 +213,14 @@ class WebOsmoActivity : ComponentActivity() {
         }
     }
 
-    override fun onDestroy() { webView.destroy(); super.onDestroy() }
+    override fun onResume() {
+        super.onResume(); polling = true
+        if (::webView.isInitialized) { webView.onResume(); webView.post(pollRunnable) }
+    }
+    override fun onPause() {
+        polling = false
+        if (::webView.isInitialized) { webView.removeCallbacks(pollRunnable); webView.onPause() }
+        super.onPause()
+    }
+    override fun onDestroy() { polling = false; webView.destroy(); super.onDestroy() }
 }

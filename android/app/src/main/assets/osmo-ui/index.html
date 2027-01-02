@@ -3132,7 +3132,10 @@ function drawPixelMatrix(cv,t){
    live step advances) therefore never restart the 1s white hold, and
    the next activity starts crisp white again. */
 var orbEpoch=null;
+var lastFrame=0;
 function frame(now){
+ if(document.hidden){requestAnimationFrame(frame);return}
+ if(now-lastFrame<33){requestAnimationFrame(frame);return} lastFrame=now;
  var t=reduced?1.2:now/1000;
  var spheres=document.querySelectorAll("canvas.halftone");
  var orbs=document.querySelectorAll("canvas.dotorb");
@@ -3155,17 +3158,40 @@ function frame(now){
 requestAnimationFrame(frame);
 })();
 </script>
+
+<style id="osmo-native-fix">
+/* Native insets: --osmo-nav-bottom set from Kotlin (gesture + 3-button nav) */
+#phone{padding-bottom:var(--osmo-nav-bottom,0px)}
+canvas.dotorb,canvas.halftone,canvas.dotwave,canvas.pixelmatrix{will-change:transform;transform:translateZ(0)}
+.drawer,.sheet,.composer,.tabbar{will-change:transform}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
 <script>
-/* OsmoBridge: real backend, no simulated reply when native present */
+/* OsmoBridge: real backend, no simulated reply when native present.
+   Fixes: deduped state (poll must not re-render composer/input -> keyboard
+   stayed up), focus/selection preserved across necessary renders, orb held
+   Thinking/Working from send until a new AI reply actually lands. */
 (function(){
  if(!window.OsmoBridge)return;
+ var lastHash='',pending=false,pendingBase=0,pendingSince=0;
+ function hash(ev){try{return JSON.stringify([ev.streaming,ev.aiState,ev.model,ev.provider,ev.approval,ev.messages])}catch(e){return ''}}
+ function renderPreservingFocus(){
+   var ae=document.activeElement,wasComposer=ae&&ae.id==='composer';
+   var val=wasComposer?ae.value:null,ss=wasComposer?ae.selectionStart:null,se=wasComposer?ae.selectionEnd:null;
+   render();
+   if(wasComposer){var ta=document.getElementById('composer');
+     if(ta){if(val!==null&&ta.value!==val)ta.value=val;S.draft=ta.value;
+       ta.focus({preventScroll:true});
+       try{ta.setSelectionRange(ss,se)}catch(e){}}}
+ }
+ window.__osmoRender=renderPreservingFocus;
  var origReply=window.reply;
  window.reply=function(t,atts){
+   pending=true;pendingBase=S.msgs.filter(function(m){return m.role==='ai'}).length;pendingSince=Date.now();
    S.streaming=true;S.aiState='thinking';render();
-   try{OsmoBridge.sendMessage(t||'')}catch(e){S.streaming=false;S.aiState=null;S.msgs.push({role:'ai',text:'Bridge error: '+e});render()}
+   try{OsmoBridge.sendMessage(t||'')}catch(e){pending=false;S.streaming=false;S.aiState=null;S.msgs.push({role:'ai',text:'Bridge error: '+e});render()}
  };
- var origStop=window.stopGeneration;
- window.stopGeneration=function(){try{OsmoBridge.stopGeneration()}catch(e){} S.streaming=false;S.aiState=null;render()};
+ window.stopGeneration=function(){try{OsmoBridge.stopGeneration()}catch(e){} pending=false;S.streaming=false;S.aiState=null;render()};
  var origPick=window.pickModel;
  if(origPick)window.pickModel=function(id,provider,status){try{OsmoBridge.selectModel(provider||'',id||'')}catch(e){} return origPick(id,provider,status)};
  var origSave=window.saveKey;
@@ -3177,12 +3203,28 @@ requestAnimationFrame(frame);
  };
  window.__osmoEvent=function(json){
    try{var ev=typeof json==='string'?JSON.parse(json):json;
-     if(ev.type==='state'){S.streaming=!!ev.streaming;S.aiState=ev.streaming?(ev.aiState||'working'):null;
+     if(ev.type==='state'){
+       var h=hash(ev); if(h===lastHash)return; lastHash=h;
        if(ev.messages){S.msgs=ev.messages.map(function(m){return{role:m.role==='user'?'user':'ai',text:m.text}})}
-       if(ev.model){S.model=ev.model} if(ev.provider){S.provider=ev.provider}
-       render();}
+       var aiCount=S.msgs.filter(function(m){return m.role==='ai'}).length;
+       if(pending&&aiCount>pendingBase)pending=false;
+       if(pending&&Date.now()-pendingSince>180000)pending=false;
+       var streaming=!!ev.streaming||pending;
+       var newState=streaming?(ev.aiState||(pending?'thinking':'working')):null;
+       var stateChanged=(S.streaming!==streaming)||(S.aiState!==newState);
+       S.streaming=streaming;S.aiState=newState;
+       if(ev.model)S.model=ev.model; if(ev.provider)S.provider=ev.provider;
+       /* If only streaming label changed and orb already on screen, update in place */
+       if(stateChanged&&document.querySelector('canvas.dotorb')&&typeof updateAiIndicator==='function'){
+         updateAiIndicator();
+         /* composer orb may need to appear/disappear: render only on streaming on/off handled below */
+         if(!streaming)renderPreservingFocus();
+       }else{
+         renderPreservingFocus();
+       }
+     }
      else if(ev.type==='toast'){toast(ev.text||'')}
-     else if(ev.type==='approval'){S.approvals=[{id:'native',title:'Approval needed',detail:ev.text||'',reason:'Consequential action',when:'Now'}];render()}
+     else if(ev.type==='approval'){S.approvals=[{id:'native',title:'Approval needed',detail:ev.text||'',reason:'Consequential action',when:'Now'}];renderPreservingFocus()}
    }catch(e){}
  };
  try{var st=JSON.parse(OsmoBridge.getState());window.__osmoEvent(st)}catch(e){}
