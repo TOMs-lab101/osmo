@@ -15,7 +15,7 @@ class PhoneToolCatalogTest {
     fun `catalog generates the full phone control toolset`() {
         val tools = PhoneToolCatalog.createToolDefinitions()
         assertEquals(
-            listOf("open_app", "open_settings", "open_url", "web_search", "find_and_tap", "scroll", "home", "back", "type_text", "observe_screen", "swipe"),
+            listOf("open_app", "open_settings", "open_url", "web_search", "find_and_tap", "scroll", "home", "back", "type_text", "observe_screen", "swipe", "long_press", "recents", "notifications", "submit", "clear_text", "wait_for"),
             tools.map { it.name },
         )
     }
@@ -23,7 +23,7 @@ class PhoneToolCatalogTest {
     @Test
     fun `capability instructions cover every generated tool and the loop rules`() {
         val instructions = PhoneToolCatalog.capabilityInstructions()
-        listOf("open_app", "open_settings", "open_url", "web_search", "find_and_tap", "scroll", "home", "back", "type_text", "observe_screen", "swipe").forEach { name ->
+        listOf("open_app", "open_settings", "open_url", "web_search", "find_and_tap", "scroll", "home", "back", "type_text", "observe_screen", "swipe", "long_press", "recents", "notifications", "submit", "clear_text", "wait_for").forEach { name ->
             assertTrue(instructions.contains(name))
         }
         assertTrue(instructions.contains("You have exactly the following phone tools"))
