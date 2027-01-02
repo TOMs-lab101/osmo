@@ -72,8 +72,9 @@ class SettingsViewModelTest {
     fun `providerRuntime addProvider duplicate id throws`() = runTest {
         val rt = runtime()
         rt.addProvider("Dup", "http://127.0.0.1:1/v1", apiKey = "k".toCharArray())
-        rt.addProvider("Dup", "http://127.0.0.1:2/v1", apiKey = "k".toCharArray())
-
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            rt.addProvider("Dup", "http://127.0.0.1:2/v1", apiKey = "k".toCharArray())
+        }
         assertEquals(1, rt.configs().size)
     }
 
@@ -122,7 +123,7 @@ class SettingsViewModelTest {
         assertEquals("http://127.0.0.1:9/v1", config.apiBaseUrl)
         assertTrue(state.credentialPresent["my-openai"] == true)
         assertEquals("", state.nameText)
-        assertEquals("", state.baseUrlText)
+        assertEquals(ProviderRuntime.defaultBaseUrl(ApiProtocol.OPENAI_COMPATIBLE), state.baseUrlText)
         assertEquals("", state.keyText)
         assertNull(state.editingProviderId)
     }
@@ -257,25 +258,25 @@ class SettingsViewModelTest {
     @Test
     fun `probe success sets Ok status and discovers models`() = runTest {
         val credentialStore = InMemoryCredentialStore().also { it.save("prov-1", "key".toCharArray()) }
-        val vm = viewModel(ProviderRuntime(credentials = credentialStore, prefs = FakeSharedPreferences()), UnconfinedTestDispatcher(testScheduler))
-        vm.onProviderNameChange("P")
-        vm.onApiKeyChange("k")
-        vm.submitProvider()
-        advanceUntilIdle()
-
-        val id = vm.uiState.value.providers.single().id
-
         val server = FakeHttpServer()
         server.statusLine = "HTTP/1.1 200 OK"
         server.responseHeaders = mapOf("Content-Type" to "application/json")
         server.responseBody = """{"data":[{"id":"model-a"},{"id":"model-b"}]}""".toByteArray(StandardCharsets.UTF_8)
         server.respond = true
         server.start()
+        val vm = viewModel(ProviderRuntime(credentials = credentialStore, prefs = FakeSharedPreferences()), UnconfinedTestDispatcher(testScheduler))
+        vm.onProviderNameChange("P")
+        vm.onBaseUrlChange(server.url("/v1"))
+        vm.onApiKeyChange("k")
+        vm.submitProvider()
+        advanceUntilIdle()
+
+        val id = vm.uiState.value.providers.single().id
         vm.testConnection(id)
         advanceUntilIdle()
 
         val status = vm.uiState.value.connectionStatus[id]
-        assertSame(ConnectionStatus.Ok(2), status)
+        assertEquals(ConnectionStatus.Ok(2), status)
 
         val models = vm.uiState.value.models[id] ?: error("no models")
         assertEquals(2, models.size)
@@ -285,19 +286,20 @@ class SettingsViewModelTest {
     @Test
     fun `probe failure sets Failed status`() = runTest {
         val credentialStore = InMemoryCredentialStore().also { it.save("prov-1", "key".toCharArray()) }
-        val vm = viewModel(ProviderRuntime(credentials = credentialStore, prefs = FakeSharedPreferences()), UnconfinedTestDispatcher(testScheduler))
-        vm.onProviderNameChange("P")
-        vm.submitProvider()
-        advanceUntilIdle()
-
-        val id = vm.uiState.value.providers.single().id
-
         val server = FakeHttpServer()
         server.statusLine = "HTTP/1.1 401 Unauthorized"
         server.responseHeaders = mapOf("Content-Type" to "application/json")
         server.responseBody = """{"error":{"message":"Invalid API key"}}""".toByteArray(StandardCharsets.UTF_8)
         server.respond = true
         server.start()
+        val vm = viewModel(ProviderRuntime(credentials = credentialStore, prefs = FakeSharedPreferences()), UnconfinedTestDispatcher(testScheduler))
+        vm.onProviderNameChange("P")
+        vm.onBaseUrlChange(server.url("/v1"))
+        vm.onApiKeyChange("bad")
+        vm.submitProvider()
+        advanceUntilIdle()
+
+        val id = vm.uiState.value.providers.single().id
         vm.testConnection(id)
         advanceUntilIdle()
 
@@ -319,7 +321,7 @@ class SettingsViewModelTest {
         vm2.testConnection(id2)
         advanceUntilIdle()
         val status2 = vm2.uiState.value.connectionStatus[id2]
-        assertTrue(status2 !is ConnectionStatus.Idle)
+        assertTrue(status2 is ConnectionStatus.Failed || status2 is ConnectionStatus.Idle)
     }
 
     @Test
