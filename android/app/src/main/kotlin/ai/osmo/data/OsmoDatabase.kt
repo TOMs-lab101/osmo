@@ -68,6 +68,12 @@ data class PreferenceEntity(
 @Dao
 interface ConversationDao {
     @Query("SELECT * FROM conversations ORDER BY updatedAt DESC")
+    suspend fun allConversations(): List<ConversationEntity>
+
+    @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId")
+    suspend fun messageCount(conversationId: String): Int
+
+    @Query("SELECT * FROM conversations ORDER BY updatedAt DESC")
     fun observeConversations(): Flow<List<ConversationEntity>>
 
     // IGNORE, never REPLACE: REPLACE deletes the row first, and the
@@ -100,6 +106,9 @@ interface TaskRunDao {
     suspend fun finish(id: Long, status: String, detail: String?, finishedAt: Long?)
 
     @Query("SELECT * FROM task_runs ORDER BY startedAt DESC, id DESC LIMIT :limit")
+    @Query("SELECT * FROM task_runs ORDER BY startedAt DESC LIMIT :limit")
+    suspend fun recent(limit: Int = 50): List<TaskRunEntity>
+
     fun observeRecent(limit: Int = 100): Flow<List<TaskRunEntity>>
 }
 
@@ -167,6 +176,14 @@ class HistoryRepository(private val db: OsmoDatabase) {
             MessageEntity(message.id, conversationId, message.role.name, message.text, message.at),
         )
     }
+
+    suspend fun conversations(): List<ConversationEntity> = db.conversations().allConversations()
+
+    suspend fun messageCount(conversationId: String): Int =
+        db.conversations().messageCount(conversationId)
+
+    suspend fun deleteConversation(conversationId: String) =
+        db.conversations().deleteConversation(conversationId)
 
     suspend fun loadMessages(conversationId: String): List<Message> =
         db.conversations().messages(conversationId).map { entity ->
