@@ -283,7 +283,14 @@ class ConversationViewModel(
             return
         }
 
-        val userMessage = engine.recordUser(rawText) ?: return
+        // Fallback retry reuses the already-recorded user message so the
+        // conversation never shows (or sends) the same request twice.
+        val userMessage = if (isFallback) {
+            engine.messages.lastOrNull { it.role == MessageRole.USER && it.text == rawText }
+                ?: engine.recordUser(rawText) ?: return
+        } else {
+            engine.recordUser(rawText) ?: return
+        }
         val turnKey = userMessage.id
         syncMessages()
         uiStateData = uiState.copy(draft = "", isThinking = true)
@@ -299,6 +306,10 @@ class ConversationViewModel(
             messages = buildPromptMessages(turnKey, turnId),
             options = ChatOptions(model.identity),
             tools = tools,
+            // Agent tasks need real headroom: observe/act/verify per step.
+            // 8 rounds hit LIMIT_REACHED on ordinary phone tasks.
+            maxModelRounds = 24,
+            maxToolCalls = 48,
         )
 
         activeTurn = turnContext
@@ -339,22 +350,26 @@ class ConversationViewModel(
 
     /** Builds the provider prompt from the current engine history, prefixed with dynamically generated capability instructions. */
     private fun buildPromptMessages(turnKey: Long, turnId: TurnId): List<ai.osmo.provider.ConversationMessage> {
-        val capabilityMessage = ai.osmo.provider.ConversationMessage(
-            id = MessageId("capability-instructions"),
+        val systemMessage = ai.osmo.provider.ConversationMessage(
+            id = MessageId("osmo-system"),
             conversationId = conversationId,
             turnId = turnId,
             role = ProviderMessageRole.SYSTEM,
             content = listOf(MessageContent.Text(
-                PhoneToolCatalog.capabilityInstructions() + "\n" +
-                    ai.osmo.control.AutonomousAgentLoop.systemPrompt(
-                        engine.messages.lastOrNull { it.role == MessageRole.USER }?.text ?: "",
-                        coordinator?.taskMemory,
-                    )
+                SystemPrompt.compose(
+                    accessibilityEnabled = OsmoAccessibilityService.instance != null,
+                    modelId = selectedModel?.identity?.modelId?.value,
+                    providerId = selectedModel?.identity?.providerId?.value,
+                    dateLine = java.text.SimpleDateFormat("EEE yyyy-MM-dd HH:mm", java.util.Locale.US)
+                        .format(java.util.Date()),
+                    capabilityInstructions = PhoneToolCatalog.capabilityInstructions(),
+                )
             )),
             createdAtEpochMillis = System.currentTimeMillis(),
         )
-        return listOf(capabilityMessage) + engine.messages
-            .filterNot { it.role == MessageRole.AGENT && it.text.isBlank() } // drop the empty live draft
+        // Bounded user/agent context only; local SYSTEM notices never leave
+        // the device as prompt messages.
+        return listOf(systemMessage) + SystemPrompt.selectContext(engine.messages)
             .map { ui ->
                 ai.osmo.provider.ConversationMessage(
                     id = MessageId("ui-${ui.role.name.lowercase()}-${ui.id}"),
@@ -367,8 +382,6 @@ class ConversationViewModel(
                     },
                     content = buildList {
                         add(MessageContent.Text(ui.text))
-                        // Screenshot fallback: only with an active consent
-                        // session and only when accessibility is too thin.
                         if (ui.id == turnKey) {
                             val summary = OsmoAccessibilityService.instance?.observeScreen()
                             val image = ai.osmo.control.VisionObservation.screenshotIfNeeded(summary)
@@ -383,7 +396,6 @@ class ConversationViewModel(
                                         timeline = (uiState.timeline + "Screenshot attached for vision model").takeLast(20),
                                     )
                                 } else {
-                                    // Never send images to unsupported/unknown models.
                                     uiStateData = uiState.copy(
                                         timeline = (uiState.timeline + "Screenshot skipped: selected model is not vision-capable").takeLast(20),
                                     )
@@ -402,6 +414,12 @@ class ConversationViewModel(
             is RuntimeEvent.TurnStarted -> engine.startStreamingAgent(ctx.turnKey)
             is RuntimeEvent.ModelUpdate -> {
                 val delta = event.event
+                if (delta is ProviderStreamEvent.Started) {
+                    // New model round (e.g. after tool results): open a fresh
+                    // draft so streamed text is never dropped.
+                    engine.startStreamingAgent(ctx.turnKey)
+                    return
+                }
                 if (delta !is ProviderStreamEvent.ContentDelta) return
                 val text = delta.delta
                 if (text !is MessageContent.Text) return
@@ -422,7 +440,7 @@ class ConversationViewModel(
                 }
             }
             is RuntimeEvent.ToolStarted -> {
-                uiStateData = uiState.copy(timeline = (uiState.timeline + "Running tool").takeLast(20))
+                uiStateData = uiState.copy(timeline = (uiState.timeline + "Running tool: ${event.call.name}").takeLast(20))
             }
             is RuntimeEvent.ToolFinished -> {
                 uiStateData = uiState.copy(
@@ -475,7 +493,7 @@ class ConversationViewModel(
             }
             TurnTerminalStatus.FAILED -> {
                 engine.abortStreamingAgent(ctx.turnKey)
-                if (!fallbackAttempted && tryFallbackModel()) {
+                if (!fallbackAttempted && terminal.error?.retryable == true && tryFallbackModel()) {
                     fallbackAttempted = true
                     val retryText = lastRequestText
                     if (retryText != null) {
