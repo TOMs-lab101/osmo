@@ -386,7 +386,7 @@ class TaskExecutorTest {
     // ------------------------------------------------- P0 post-approval guards
 
     @Test
-    fun `screen changing between capture and dispatch fails closed`() {
+    fun `screen changing between capture and dispatch re-locates target`() {
         val session = FakeScreenSession()
         var captures = 0
         session.treeSupplier = {
@@ -397,13 +397,12 @@ class TaskExecutorTest {
                 node(children = listOf(row("Wi-Fi"), row("Bluetooth")))
             }
         }
+        // Intended behavior (Ayush requirement): stale element must not
+        // abort the task — re-locate on the fresh tree and tap new bounds.
+        // Fake tap does not change the tree, so honest NoVisibleChange.
         val outcome = executor(session).execute(PhoneTask.FindAndTap("wi-fi"))
-        assertTrue(outcome is Outcome.Failed)
-        assertTrue(
-            (outcome as Outcome.Failed)
-                .reason.contains("The screen changed while I was checking it"),
-        )
-        assertTrue(session.taps.isEmpty())
+        assertTrue(outcome is Outcome.NoVisibleChange)
+        assertEquals(1, session.taps.size)
     }
 
     @Test
