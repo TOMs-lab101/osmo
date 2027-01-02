@@ -20,6 +20,15 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.speech.tts.TextToSpeech
+import android.media.projection.MediaProjectionManager
+import android.content.Context
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.activity.ComponentActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -48,6 +57,12 @@ class WebOsmoActivity : ComponentActivity() {
     private lateinit var settings: SettingsViewModel
     private var lastPushedState: String? = null
     private var polling = false
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var tts: TextToSpeech? = null
+    private var voice: ai.osmo.ui.VoiceInput? = null
+    @Volatile private var goalsJson: String = "[]"
+    @Volatile private var recentsJson: String = "[]"
+    private val db get() = ai.osmo.data.OsmoDatabase.get(this)
     private val pollRunnable = object : Runnable {
         override fun run() { if (polling) { pushState(); webView.postDelayed(this, 150) } }
     }
@@ -62,6 +77,17 @@ class WebOsmoActivity : ComponentActivity() {
         }
         conversation = obtain(ConversationViewModel::class.java, factory)
         settings = obtain(SettingsViewModel::class.java, factory)
+        tts = TextToSpeech(this) { }
+        lifecycleScope.launch(Dispatchers.IO) {
+            goalsJson = db.preferences().get("goals_json") ?: "[]"
+            val msgs = db.conversations().messages("main")
+            val rec = JSONArray()
+            msgs.filter { it.role == "USER" }.takeLast(20).reversed().forEach {
+                rec.put(JSONObject().put("id", it.id).put("t", it.text.take(80)).put("at", it.at))
+            }
+            recentsJson = rec.toString()
+            withContext(Dispatchers.Main) { lastPushedState = null; pushState() }
+        }
 
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
@@ -71,12 +97,37 @@ class WebOsmoActivity : ComponentActivity() {
             @Suppress("DEPRECATION") settings.allowFileAccessFromFileURLs = false
             @Suppress("DEPRECATION") settings.allowUniversalAccessFromFileURLs = false
             settings.mediaPlaybackRequiresUserGesture = true
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onPermissionRequest(request: PermissionRequest) {
+                    runOnUiThread {
+                        val want = request.resources.toList()
+                        val camOk = ContextCompat.checkSelfPermission(this@WebOsmoActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                        val micOk = ContextCompat.checkSelfPermission(this@WebOsmoActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                        val grant = want.filter {
+                            (it == PermissionRequest.RESOURCE_VIDEO_CAPTURE && camOk) ||
+                            (it == PermissionRequest.RESOURCE_AUDIO_CAPTURE && micOk)
+                        }.toTypedArray()
+                        if (grant.isNotEmpty()) request.grant(grant) else {
+                            request.deny()
+                            val perms = mutableListOf<String>()
+                            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in want && !camOk) perms += Manifest.permission.CAMERA
+                            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE in want && !micOk) perms += Manifest.permission.RECORD_AUDIO
+                            if (perms.isNotEmpty()) ActivityCompat.requestPermissions(this@WebOsmoActivity, perms.toTypedArray(), 43)
+                        }
+                    }
+                }
+                override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                    fileCallback?.onReceiveValue(null); fileCallback = callback
+                    val intent = params.createIntent()
+                    return try { startActivityForResult(intent, 44); true }
+                    catch (e: Exception) { fileCallback = null; false }
+                }
+            }
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
                     // Real approval card logic (small asset; index.html is
                     // the preserved mockup and stays untouched).
-                    for (asset in listOf("osmo-ui/approval.js", "osmo-ui/ai.js")) {
+                    for (asset in listOf("osmo-ui/approval.js", "osmo-ui/ai.js", "osmo-ui/real.js")) {
                         runCatching {
                             val js = assets.open(asset).bufferedReader().readText()
                             view.evaluateJavascript(js, null)
@@ -206,6 +257,10 @@ class WebOsmoActivity : ComponentActivity() {
             .put("provider", sel?.identity?.providerId?.value ?: "")
             .put("providers", providersJson())
             .put("verifiedCatalog", JSONArray(verifiedCatalog.keys.toList()))
+            .put("goals", runCatching { JSONArray(goalsJson) }.getOrDefault(JSONArray()))
+            .put("recents", runCatching { JSONArray(recentsJson) }.getOrDefault(JSONArray()))
+            .put("screenShare", ai.osmo.control.ScreenCaptureService.instance != null)
+            .put("account", JSONObject.NULL)
             .put("approval", conversation.pendingApprovalInfo()?.let { a ->
                 JSONObject().put("id", a.id).put("title", a.description)
                     .put("remaining", a.remainingSteps).put("expiresInMs", ((a.expiresInMs + 4999) / 5000) * 5000)
@@ -371,6 +426,68 @@ class WebOsmoActivity : ComponentActivity() {
             }
         }
 
+        @JavascriptInterface fun sendWithImage(text: String, base64: String, mime: String) {
+            runOnUiThread {
+                conversation.attachImage(base64.take(6_000_000), mime)
+                conversation.onDraftChange(text.ifBlank { "What is in this image?" }.take(8000))
+                conversation.sendMessage(); pushState()
+            }
+        }
+        private fun saveGoals(arr: JSONArray): String {
+            goalsJson = arr.toString()
+            lifecycleScope.launch(Dispatchers.IO) {
+                db.preferences().put(ai.osmo.data.PreferenceEntity("goals_json", goalsJson))
+            }
+            lastPushedState = null; pushState(); return "ok:saved"
+        }
+        @JavascriptInterface fun saveGoalsJson(json: String): String = uiSync {
+            val arr = runCatching { JSONArray(json) }.getOrNull() ?: return@uiSync "error:Invalid goals"
+            saveGoals(arr)
+        }
+        @JavascriptInterface fun startListening(mode: String) {
+            runOnUiThread {
+                if (ContextCompat.checkSelfPermission(this@WebOsmoActivity, Manifest.permission.RECORD_AUDIO)
+                    != PackageManager.PERMISSION_GRANTED) {
+                    ActivityCompat.requestPermissions(this@WebOsmoActivity, arrayOf(Manifest.permission.RECORD_AUDIO), 41)
+                    toastJs("Microphone permission needed — allow it, then tap again"); return@runOnUiThread
+                }
+                if (voice == null) voice = ai.osmo.ui.VoiceInput(this@WebOsmoActivity)
+                val v = voice!!
+                if (!v.isAvailable) { toastJs("Speech recognition is not available on this device"); return@runOnUiThread }
+                v.start(
+                    onText = { t -> voiceEvent(mode, "final", t) },
+                    onError = { e -> voiceEvent(mode, "error", e) },
+                    onListening = { on -> voiceEvent(mode, if (on) "listening" else "idle", "") },
+                    onPartial = { t -> voiceEvent(mode, "partial", t) },
+                )
+            }
+        }
+        @JavascriptInterface fun stopListening() { runOnUiThread { voice?.stop() } }
+        @JavascriptInterface fun speak(text: String) {
+            runOnUiThread { tts?.speak(text.take(1000), TextToSpeech.QUEUE_FLUSH, null, "osmo") }
+        }
+        @JavascriptInterface fun stopSpeaking() { runOnUiThread { tts?.stop() } }
+        @JavascriptInterface fun startScreenShare() {
+            runOnUiThread {
+                val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                @Suppress("DEPRECATION") startActivityForResult(mgr.createScreenCaptureIntent(), 45)
+            }
+        }
+        @JavascriptInterface fun stopScreenShare() {
+            runOnUiThread {
+                ai.osmo.control.ScreenCaptureService.stop(this@WebOsmoActivity)
+                lastPushedState = null; pushState(); toastJs("Screen sharing stopped")
+            }
+        }
+        private fun toastJs(text: String) {
+            webView.evaluateJavascript("window.__osmoEvent && window.__osmoEvent({type:'toast',text:" + JSONObject.quote(text) + "})", null)
+        }
+        private fun voiceEvent(mode: String, kind: String, text: String) {
+            runOnUiThread {
+                val ev = JSONObject().put("type", "voice").put("mode", mode).put("kind", kind).put("text", text)
+                webView.evaluateJavascript("window.__osmoEvent && window.__osmoEvent(" + JSONObject.quote(ev.toString()) + ")", null)
+            }
+        }
         @JavascriptInterface fun openComposeFallback() {
             runOnUiThread { startActivity(Intent(this@WebOsmoActivity, ai.osmo.MainActivity::class.java)) }
         }
@@ -385,5 +502,25 @@ class WebOsmoActivity : ComponentActivity() {
         if (::webView.isInitialized) { webView.removeCallbacks(pollRunnable); webView.onPause() }
         super.onPause()
     }
-    override fun onDestroy() { polling = false; webView.destroy(); super.onDestroy() }
+    @Deprecated("file chooser + projection")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            44 -> {
+                val uris = if (resultCode == RESULT_OK && data != null) {
+                    val clip = data.clipData
+                    if (clip != null) Array(clip.itemCount) { clip.getItemAt(it).uri }
+                    else data.data?.let { arrayOf(it) }
+                } else null
+                fileCallback?.onReceiveValue(uris); fileCallback = null
+            }
+            45 -> {
+                if (resultCode == RESULT_OK && data != null) {
+                    ai.osmo.control.ScreenCaptureService.start(this, resultCode, data)
+                    lastPushedState = null; pushState()
+                }
+            }
+        }
+    }
+    override fun onDestroy() { polling = false; voice?.destroy(); tts?.shutdown(); webView.destroy(); super.onDestroy() }
 }
