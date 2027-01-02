@@ -579,13 +579,13 @@ canvas.dotorb{display:block;flex:none;width:22px;height:22px}
 </style>
 <style id="osmo-android">
 html,body{height:100%;background:#000;overflow:hidden}
-.shell{display:block!important;height:100dvh;padding:0!important}
+.shell{display:block!important;height:100%!important;padding:0!important}
 .rail,.ctx,.foot{display:none!important}
-.stage{display:block!important;height:100dvh;padding:0!important}
-.phone{width:100vw!important;height:100dvh!important;max-width:none!important;max-height:none!important;border:0!important;border-radius:0!important;box-shadow:none!important}
+.stage{display:block!important;height:100%!important;padding:0!important}
+.phone{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;border:0!important;border-radius:0!important;box-shadow:none!important}
 .statusbar{display:none!important}
 .homebar{display:none!important}
-.viewport{padding-top:env(safe-area-inset-top)}
+.viewport{padding-top:0}
 </style></head>
 <body>
 <div class="shell">
@@ -3161,7 +3161,11 @@ requestAnimationFrame(frame);
 
 <style id="osmo-native-fix">
 /* Native insets: --osmo-nav-bottom set from Kotlin (gesture + 3-button nav) */
-#phone{padding-bottom:var(--osmo-nav-bottom,0px)}
+#phone{padding-bottom:0}
+/* Keyboard open: hide tab bar so composer sits directly above keyboard,
+   like other AI apps. Native root padding already lifts the whole UI. */
+html.osmo-kb-open .bottomnav{display:none!important}
+html.osmo-kb-open .composer{margin-bottom:8px}
 canvas.dotorb,canvas.halftone,canvas.dotwave,canvas.pixelmatrix{will-change:transform;transform:translateZ(0)}
 .drawer,.sheet,.composer,.tabbar{will-change:transform}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
@@ -3173,7 +3177,8 @@ canvas.dotorb,canvas.halftone,canvas.dotwave,canvas.pixelmatrix{will-change:tran
    Thinking/Working from send until a new AI reply actually lands. */
 (function(){
  if(!window.OsmoBridge)return;
- var lastHash='',pending=false,pendingBase=0,pendingSince=0;
+ var lastHash='',pending=false,pendingBase=0,pendingSince=0,pendingTimer=null;
+ window.__osmoKeyboard=function(open){document.documentElement.classList.toggle('osmo-kb-open',!!open)};
  function hash(ev){try{return JSON.stringify([ev.streaming,ev.aiState,ev.model,ev.provider,ev.approval,ev.messages])}catch(e){return ''}}
  function renderPreservingFocus(){
    var ae=document.activeElement,wasComposer=ae&&ae.id==='composer';
@@ -3187,11 +3192,11 @@ canvas.dotorb,canvas.halftone,canvas.dotwave,canvas.pixelmatrix{will-change:tran
  window.__osmoRender=renderPreservingFocus;
  var origReply=window.reply;
  window.reply=function(t,atts){
-   pending=true;pendingBase=S.msgs.filter(function(m){return m.role==='ai'}).length;pendingSince=Date.now();
+   if(pendingTimer){clearTimeout(pendingTimer);pendingTimer=null} pending=true;pendingBase=S.msgs.filter(function(m){return m.role==='ai'}).length;pendingSince=Date.now();
    S.streaming=true;S.aiState='thinking';render();
    try{OsmoBridge.sendMessage(t||'')}catch(e){pending=false;S.streaming=false;S.aiState=null;S.msgs.push({role:'ai',text:'Bridge error: '+e});render()}
  };
- window.stopGeneration=function(){try{OsmoBridge.stopGeneration()}catch(e){} pending=false;S.streaming=false;S.aiState=null;render()};
+ window.stopGeneration=function(){try{OsmoBridge.stopGeneration()}catch(e){} if(pendingTimer){clearTimeout(pendingTimer);pendingTimer=null} pending=false;S.streaming=false;S.aiState=null;render()};
  var origPick=window.pickModel;
  if(origPick)window.pickModel=function(id,provider,status){try{OsmoBridge.selectModel(provider||'',id||'')}catch(e){} return origPick(id,provider,status)};
  var origSave=window.saveKey;
@@ -3207,7 +3212,13 @@ canvas.dotorb,canvas.halftone,canvas.dotwave,canvas.pixelmatrix{will-change:tran
        var h=hash(ev); if(h===lastHash)return; lastHash=h;
        if(ev.messages){S.msgs=ev.messages.map(function(m){return{role:m.role==='user'?'user':'ai',text:m.text}})}
        var aiCount=S.msgs.filter(function(m){return m.role==='ai'}).length;
-       if(pending&&aiCount>pendingBase)pending=false;
+       if(pending&&aiCount>pendingBase){
+         /* No-model replies land instantly; hold orb >=1.6s so the
+            Thinking state is actually seen, then clear + render. */
+         var remain=1600-(Date.now()-pendingSince);
+         if(remain<=0){pending=false}
+         else if(!pendingTimer){pendingTimer=setTimeout(function(){pendingTimer=null;pending=false;S.streaming=false;S.aiState=null;renderPreservingFocus()},remain)}
+       }
        if(pending&&Date.now()-pendingSince>180000)pending=false;
        var streaming=!!ev.streaming||pending;
        var newState=streaming?(ev.aiState||(pending?'thinking':'working')):null;
@@ -3215,7 +3226,7 @@ canvas.dotorb,canvas.halftone,canvas.dotwave,canvas.pixelmatrix{will-change:tran
        S.streaming=streaming;S.aiState=newState;
        if(ev.model)S.model=ev.model; if(ev.provider)S.provider=ev.provider;
        /* If only streaming label changed and orb already on screen, update in place */
-       if(stateChanged&&document.querySelector('canvas.dotorb')&&typeof updateAiIndicator==='function'){
+       if(stateChanged&&streaming&&document.querySelector('canvas.dotorb')&&typeof updateAiIndicator==='function'){
          updateAiIndicator();
          /* composer orb may need to appear/disappear: render only on streaming on/off handled below */
          if(!streaming)renderPreservingFocus();
@@ -3227,6 +3238,8 @@ canvas.dotorb,canvas.halftone,canvas.dotwave,canvas.pixelmatrix{will-change:tran
      else if(ev.type==='approval'){S.approvals=[{id:'native',title:'Approval needed',detail:ev.text||'',reason:'Consequential action',when:'Now'}];renderPreservingFocus()}
    }catch(e){}
  };
+ document.addEventListener('focusin',function(e){if(e.target&&e.target.id==='composer')window.__osmoKeyboard(true)});
+ document.addEventListener('focusout',function(e){if(e.target&&e.target.id==='composer')setTimeout(function(){var a=document.activeElement;if(!a||a.id!=='composer')window.__osmoKeyboard(false)},120)});
  try{var st=JSON.parse(OsmoBridge.getState());window.__osmoEvent(st)}catch(e){}
 })();
 </script></body>
