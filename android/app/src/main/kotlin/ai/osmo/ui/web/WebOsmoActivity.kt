@@ -140,7 +140,10 @@ class WebOsmoActivity : ComponentActivity() {
             .put("messages", msgs)
             .put("model", sel?.identity?.modelId?.value ?: "No model")
             .put("provider", sel?.identity?.providerId?.value ?: "")
-            .put("approval", conversation.pendingApproval() ?: JSONObject.NULL)
+            .put("approval", conversation.pendingApprovalInfo()?.let { a ->
+                JSONObject().put("id", a.id).put("title", a.description)
+                    .put("remaining", a.remainingSteps).put("expiresInMs", ((a.expiresInMs + 4999) / 5000) * 5000)
+            } ?: JSONObject.NULL)
             .toString()
     }
 
@@ -205,8 +208,17 @@ class WebOsmoActivity : ComponentActivity() {
             }
         }
 
-        @JavascriptInterface fun approve() = sendMessage("approve")
-        @JavascriptInterface fun deny() = sendMessage("deny")
+        @JavascriptInterface fun approve(id: Long) = decide(id, true)
+        @JavascriptInterface fun deny(id: Long) = decide(id, false)
+        private fun decide(id: Long, ok: Boolean) {
+            runOnUiThread {
+                if (!conversation.decideApproval(id, ok)) {
+                    webView.evaluateJavascript(
+                        "window.__osmoEvent && window.__osmoEvent({type:'toast',text:'That approval is no longer pending (expired, replaced, or interrupted). Nothing was run.'})", null)
+                }
+                lastPushedState = null; pushState()
+            }
+        }
 
         @JavascriptInterface fun requestMic() {
             runOnUiThread {
