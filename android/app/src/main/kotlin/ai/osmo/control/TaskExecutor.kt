@@ -484,6 +484,9 @@ class TaskExecutor(
     private fun typeText(task: PhoneTask.TypeText): Outcome {
         val fg = session.currentForegroundApp()
         var tree = session.captureTree()
+        if (tree == null) return Outcome.Failed(
+            "There is no text input field visible on this screen, so I did not type anything.",
+        )
         val verdict = SensitiveScreenGuard.inspect(tree, fg)
         if (verdict is SensitiveScreenGuard.Verdict.Blocked) return Outcome.Failed(verdict.reason)
         // Live screens mutate between captures; only a package change is a
