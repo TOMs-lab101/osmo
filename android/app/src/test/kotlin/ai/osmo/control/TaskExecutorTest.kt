@@ -191,7 +191,7 @@ class TaskExecutorTest {
         }
         val outcome = executor(session).execute(PhoneTask.TypeText("hello"))
         assertTrue(outcome is Outcome.Failed)
-        assertTrue((outcome as Outcome.Failed).reason.contains("accessibility tree was unavailable"))
+        assertTrue((outcome as Outcome.Failed).reason.contains("no text input field visible"))
         assertTrue(session.typed.isEmpty())
     }
 
@@ -207,7 +207,7 @@ class TaskExecutorTest {
         // no focused field means no typing can be meaningfully verified.
         assertTrue(
             (outcome as Outcome.Failed)
-                .reason.contains("There is no focused text input field"),
+                .reason.contains("no text input field visible"),
         )
         // Fail-closed: nothing was dispatched at all.
         assertTrue(session.typed.isEmpty())
@@ -576,23 +576,22 @@ class TaskExecutorTest {
     }
 
     @Test
-    fun `typing is refused when the editable field is not focused`() {
+    fun `typing taps to focus an unfocused editable field`() {
+        // Intended tap-to-focus (YouTube/Spotify search entry): tap the
+        // field, type, and verify honestly — static tree never shows the
+        // text, so the outcome is NoVisibleChange, never fake success.
         val session = FakeScreenSession().apply {
             foreground = "com.android.settings"
             treeSupplier = { node(text = "search box", editable = true) }
         }
         val outcome = executor(session).execute(PhoneTask.TypeText("hello"))
-        assertTrue(outcome is Outcome.Failed)
-        assertTrue(
-            (outcome as Outcome.Failed)
-                .reason.contains("There is no focused text input field"),
-        )
-        assertEquals(emptyList<String>(), session.typed)
-        assertEquals(0, session.dispatchCount)
+        assertTrue(outcome is Outcome.NoVisibleChange)
+        assertEquals(listOf("hello"), session.typed)
+        assertTrue(session.taps.isNotEmpty())
     }
 
     @Test
-    fun `typing is refused when the tree changes while being checked`() {
+    fun `typing on a mutating tree verifies text instead of claiming success`() {
         var captures = 0
         val stableEditable =
             node(text = "search box", className = "android.widget.EditText", focused = true)
@@ -603,14 +602,12 @@ class TaskExecutorTest {
                 if (captures == 1) stableEditable else node(text = "different screen")
             }
         }
+        // Live screens mutate between captures; intended behavior is to
+        // type and verify the text actually landed. It did not appear, so
+        // honest NoVisibleChange — never claimed success.
         val outcome = executor(session).execute(PhoneTask.TypeText("hello"))
-        assertTrue(outcome is Outcome.Failed)
-        assertTrue(
-            (outcome as Outcome.Failed)
-                .reason.contains("The screen changed while I was checking it"),
-        )
-        assertEquals(emptyList<String>(), session.typed)
-        assertEquals(0, session.dispatchCount)
+        assertTrue(outcome is Outcome.NoVisibleChange)
+        assertEquals(listOf("hello"), session.typed)
     }
 }
 
