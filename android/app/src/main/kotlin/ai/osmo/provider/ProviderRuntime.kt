@@ -171,7 +171,7 @@ class ProviderRuntime(
             protocol = protocol,
             defaultModel = cleanDefaultModel,
         )
-        credentials.save(id, apiKey)
+        if (apiKey.isNotEmpty()) credentials.save(id, apiKey)
         apiKey.fill('\u0000')
         persistConfigs(existing + config)
         selectConfigInternal(config.id)
