@@ -70,13 +70,30 @@ object NodeFinder {
         return matchIn(root, q) != null
     }
 
-    /** Depth-first match on display text. Returns the first matching node. */
+    /** Ranked match: exact label > prefix > substring; clickable preferred.
+     *  Prevents tapping "Display settings help" when "Display" was asked. */
     private fun matchIn(node: UiNode, q: String): UiNode? {
-        if (matches(node, q)) return node
-        for (child in node.children) {
-            matchIn(child, q)?.let { return it }
+        val all = mutableListOf<UiNode>()
+        fun collect(n: UiNode) { if (matches(n, q)) all += n; n.children.forEach(::collect) }
+        collect(node)
+        if (all.isEmpty()) return null
+        fun score(n: UiNode): Int {
+            val label = normalize(n.text ?: n.contentDescription ?: "")
+            var s = when {
+                label == q -> 100
+                label.startsWith(q) -> 60
+                else -> 30
+            }
+            if (n.clickable) s += 10
+            return s
         }
-        return null
+        val ranked = all.sortedByDescending { score(it) }
+        // Ambiguous duplicates: two equally-ranked exact matches with
+        // different bounds — refuse rather than tap the wrong one.
+        if (ranked.size > 1 && score(ranked[0]) == score(ranked[1]) &&
+            ranked[0].bounds != ranked[1].bounds && score(ranked[0]) >= 100
+        ) return null
+        return ranked.first()
     }
 
     private fun matches(node: UiNode, q: String): Boolean {

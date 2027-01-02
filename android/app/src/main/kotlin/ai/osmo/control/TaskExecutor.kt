@@ -43,6 +43,70 @@ class TaskExecutor(
         data class NoVisibleChange(val detail: String) : Outcome()
     }
 
+    /** Structured result: outcome plus before/after observation evidence. */
+    data class VerifiedOutcome(
+        val outcome: Outcome,
+        val before: ScreenSummary?,
+        val after: ScreenSummary?,
+        val timeline: List<TimelineEvent>,
+    ) {
+        val verifiedSuccess: Boolean get() = outcome is Outcome.Success
+    }
+
+    /**
+     * Observe -> act -> verify with a live timeline. The underlying execute()
+     * already re-samples the tree and refuses to spin no-change as success;
+     * this wraps it with screen summaries so the agent/UI see evidence, and
+     * success is only ever reported from Outcome.Success.
+     */
+    fun executeVerified(
+        task: PhoneTask,
+        onEvent: (TimelineEvent) -> Unit = {},
+    ): VerifiedOutcome {
+        val timeline = mutableListOf<TimelineEvent>()
+        fun emit(state: ActionState, detail: String) {
+            val event = TimelineEvent(System.currentTimeMillis(), state, detail)
+            timeline += event
+            onEvent(event)
+        }
+        emit(ActionState.OBSERVING, "Reading current screen")
+        val before = summarize(session.captureTree())
+        emit(ActionState.ACTING, "Executing ${task.javaClass.simpleName}")
+        val outcome = execute(task)
+        emit(ActionState.VERIFYING, "Checking result on screen")
+        val after = summarize(session.captureTree())
+        when (outcome) {
+            is Outcome.Success -> emit(ActionState.COMPLETED, outcome.detail)
+            is Outcome.Failed -> emit(ActionState.FAILED, outcome.reason)
+            is Outcome.NoVisibleChange -> emit(ActionState.FAILED, outcome.detail)
+        }
+        return VerifiedOutcome(outcome, before, after, timeline.toList())
+    }
+
+    private fun summarize(root: UiNode?): ScreenSummary? {
+        root ?: return null
+        val elements = mutableListOf<ScreenElement>()
+        fun walk(node: UiNode) {
+            if (!node.password && elements.size < 120) {
+                val hasLabel = !node.text.isNullOrBlank() || !node.contentDescription.isNullOrBlank()
+                if (hasLabel || node.clickable || node.editable) {
+                    elements += ScreenElement(
+                        text = node.text,
+                        contentDescription = node.contentDescription,
+                        className = node.className,
+                        clickable = node.clickable,
+                        editable = node.editable,
+                        scrollable = false,
+                        bounds = node.bounds.toString(),
+                    )
+                }
+            }
+            node.children.forEach(::walk)
+        }
+        walk(root)
+        return ScreenSummary(root.packageName, null, elements, System.currentTimeMillis())
+    }
+
     fun execute(task: PhoneTask): Outcome = when (task) {
         is PhoneTask.OpenApp -> openApp(task)
         is PhoneTask.OpenSettings -> openSettings(task)
@@ -53,6 +117,119 @@ class TaskExecutor(
         is PhoneTask.Home -> simpleAction("Home") { session.goHome() }
         is PhoneTask.Back -> simpleAction("Back") { session.goBack() }
         is PhoneTask.TypeText -> typeText(task)
+        PhoneTask.ObserveScreen -> observeScreen()
+        is PhoneTask.Swipe -> swipe(task)
+        is PhoneTask.LongPress -> longPress(task)
+        PhoneTask.Recents -> simpleAction("Recents") { session.pressRecents() }
+        PhoneTask.Notifications -> simpleAction("Notifications") { session.openNotifications() }
+        PhoneTask.Submit -> simpleAction("Submit") { session.submitFocused() }
+        PhoneTask.ClearText -> simpleAction("Clear text") { session.clearFocusedText() }
+        is PhoneTask.WaitFor -> waitFor(task)
+        is PhoneTask.TapIndex -> tapIndex(task)
+        is PhoneTask.TapSequence -> tapSequence(task)
+        is PhoneTask.InspectScreen -> inspectScreen()
+        is PhoneTask.TapCoordinates -> tapCoordinates(task)
+    }
+
+    private fun tapCoordinates(task: PhoneTask.TapCoordinates): Outcome {
+        val age = System.currentTimeMillis() - task.capturedAtMs
+        if (age > 10_000) return Outcome.Failed("Screenshot is stale (${age}ms old); observe again before tapping.")
+        val before = TreeSignature.of(session.captureTree())
+        if (!session.tap(task.x, task.y)) return Outcome.Failed("Tap could not be dispatched.")
+        sleeper(settleMs)
+        val after = TreeSignature.of(session.captureTree())
+        return if (after != before) Outcome.Success("Tapped (${task.x}, ${task.y}) and the screen changed.")
+        else Outcome.NoVisibleChange("Tapped (${task.x}, ${task.y}) but no visible change.")
+    }
+
+    private fun inspectScreen(): Outcome {
+        val tree = session.captureTree() ?: return Outcome.Failed("I cannot see the screen right now.")
+        val state = ScreenStateDetector.detect(tree)
+        val summary = summarize(tree) ?: return Outcome.Failed("I cannot read this screen.")
+        val options = summary.elements.mapNotNull { it.text?.takeIf { s -> s.isNotBlank() } }
+            .distinct().take(20)
+        return Outcome.Success(
+            "In ${summary.packageName ?: "this app"} ($state) I found: " + options.joinToString(", ")
+        )
+    }
+
+    private fun tapSequence(task: PhoneTask.TapSequence): Outcome {
+        for (label in task.labels) {
+            val tree = session.captureTree()
+            val target = tree?.let { NodeFinder.findTapTarget(it, label) }
+                ?: return Outcome.Failed("I could not find \"$label\" to tap; sequence stopped.")
+            if (!session.tap(target.bounds.centerX, target.bounds.centerY)) {
+                return Outcome.Failed("Tap on \"$label\" could not be dispatched; sequence stopped.")
+            }
+            sleeper(300)
+        }
+        val after = session.captureTree()
+        return Outcome.Success("Tapped ${task.labels.joinToString(" ")}; screen now shows: " +
+            (summarize(after)?.elements?.mapNotNull { it.text }?.take(5)?.joinToString(", ") ?: "unknown"))
+    }
+
+    /** Fingerprint of the observable element list; indexes are only valid
+     *  against the exact observation that produced them. */
+    fun observationFingerprint(): String {
+        val summary = summarize(session.captureTree()) ?: return ""
+        return summary.elements.joinToString("|") { "${it.text}:${it.bounds}" }.hashCode().toString()
+    }
+
+    private fun tapIndex(task: PhoneTask.TapIndex): Outcome {
+        val tree = session.captureTree() ?: return Outcome.Failed("I cannot see the screen right now.")
+        val summary = summarize(tree) ?: return Outcome.Failed("I cannot see the screen right now.")
+        val fingerprint = summary.elements.joinToString("|") { "${it.text}:${it.bounds}" }.hashCode().toString()
+        if (fingerprint != task.fingerprint) {
+            return Outcome.Failed("The screen changed since that observation; element indexes are stale. Observe again.")
+        }
+        val element = summary.elements.getOrNull(task.index)
+            ?: return Outcome.Failed("No element at index ${task.index} in the latest observation.")
+        val label = element.text?.takeIf { it.isNotBlank() } ?: element.contentDescription
+            ?: return Outcome.Failed("Element ${task.index} has no label to tap.")
+        return findAndTap(PhoneTask.FindAndTap(label))
+    }
+
+    private fun longPress(task: PhoneTask.LongPress): Outcome {
+        val tree = session.captureTree() ?: return Outcome.Failed("I cannot see the screen right now.")
+        val node = NodeFinder.findTapTarget(tree, task.label)
+            ?: return Outcome.Failed("I could not find \"${task.label}\" on the screen.")
+        val x = node.bounds.centerX; val y = node.bounds.centerY
+        if (!session.longPress(x, y)) return Outcome.Failed("The long-press gesture could not be dispatched.")
+        sleeper(settleMs)
+        return Outcome.Success("Long-pressed \"${task.label}\".")
+    }
+
+    private fun treeContains(node: UiNode, text: String): Boolean =
+        (node.displayText?.contains(text, ignoreCase = true) == true) ||
+            node.children.any { treeContains(it, text) }
+
+    private fun waitFor(task: PhoneTask.WaitFor): Outcome {
+        repeat(20) {
+            val tree = session.captureTree()
+            if (tree != null && (NodeFinder.findTapTarget(tree, task.text) != null || treeContains(tree, task.text))) {
+                return Outcome.Success("\"${task.text}\" is now visible.")
+            }
+            sleeper(500)
+        }
+        return Outcome.Failed("\"${task.text}\" did not appear within 10 seconds.")
+    }
+
+    private fun swipe(task: PhoneTask.Swipe): Outcome {
+        val before = TreeSignature.of(session.captureTree())
+        val width = screenHeightProvider()
+        val ok = if (task.direction == SwipeDirection.LEFT) session.swipeLeft(width)
+        else session.swipeRight(width)
+        if (!ok) return Outcome.Failed("The swipe gesture could not be dispatched.")
+        sleeper(settleMs)
+        val after = TreeSignature.of(session.captureTree())
+        return if (after != before) Outcome.Success("Swiped ${task.direction.name.lowercase()}.")
+        else Outcome.NoVisibleChange("I swiped but I cannot see any visible change on screen.")
+    }
+
+    private fun observeScreen(): Outcome {
+        val summary = summarize(session.captureTree())
+            ?: return Outcome.Failed("I cannot read the current screen. Is phone control enabled?")
+        return Outcome.Success("Current screen:\n" + summary.toPromptText())
     }
 
     // ---------------------------------------------------------------- open
@@ -150,7 +327,18 @@ class TaskExecutor(
             fg = session.currentForegroundApp()
             if (fg != null && fg != NodeFinder.SELF_PACKAGE) break
         }
-        val (matchedTree, target) = seekTarget(task.label)
+        var found = seekTarget(task.label)
+        if (found == null) {
+            // Recovery based on screen state, not blind Back: dialogs get
+            // Back once; loading screens get a wait; otherwise fail honest.
+            when (ScreenStateDetector.detect(session.captureTree())) {
+                ScreenState.DIALOG -> { session.goBack(); sleeper(settleMs) }
+                ScreenState.LOADING -> sleeper(settleMs * 3)
+                else -> {}
+            }
+            found = seekTarget(task.label)
+        }
+        val (matchedTree, target) = found
             ?: return Outcome.Failed(
                 "I looked for \"${task.label}\" on this screen but could not find anything tappable.",
             )
@@ -166,9 +354,22 @@ class TaskExecutor(
         val staleness = TreeSignature.ofWithPackage(nowTree) !=
             TreeSignature.ofWithPackage(matchedTree)
         if (staleness) {
-            return Outcome.Failed(
-                "The screen changed while I was checking it, so I did not act.",
-            )
+            // Live feeds (YouTube/Spotify) change constantly; a changed
+            // signature is normal, not a reason to abort the whole task.
+            // Re-locate the target on the fresh tree and continue.
+            val relocated = nowTree?.let { NodeFinder.findTapTarget(it, task.label) }
+                ?: return Outcome.Failed(
+                    "The screen changed and \"${task.label}\" is no longer visible.",
+                )
+            val guard = SensitiveScreenGuard.inspect(nowTree, fg)
+            if (guard is SensitiveScreenGuard.Verdict.Blocked) return Outcome.Failed(guard.reason)
+            if (!session.tap(relocated.bounds.centerX, relocated.bounds.centerY))
+                return Outcome.Failed("Tap on \"${task.label}\" could not be dispatched.")
+            sleeper(settleMs)
+            val afterRelocated = TreeSignature.of(session.captureTree())
+            return if (afterRelocated != TreeSignature.of(nowTree))
+                Outcome.Success("Tapped \"${task.label}\" and the screen changed accordingly.")
+            else Outcome.NoVisibleChange("I tapped \"${task.label}\" but no visible change.")
         }
 
         // P1: the context-aware guard runs on this freshly captured tree,
@@ -186,8 +387,15 @@ class TaskExecutor(
             )
         }
         sleeper(settleMs)
-        val after = session.captureTree()
-        val afterSig = TreeSignature.of(after)
+        var after = session.captureTree()
+        var afterSig = TreeSignature.of(after)
+        // Search UI often animates in after settle; poll briefly before
+        // declaring no visible change.
+        var polls = 0
+        while (afterSig == before && polls < 6) {
+            sleeper(500); polls++
+            after = session.captureTree(); afterSig = TreeSignature.of(after)
+        }
         if (isWifiTask(task.label)) {
             // P3: the destination for a Wi-Fi tap must carry Wi-Fi-specific
             // evidence — the generic "screen changed" check alone can accept
@@ -228,6 +436,20 @@ class TaskExecutor(
             if (tree.packageName != null && tree.packageName == NodeFinder.SELF_PACKAGE) continue
             NodeFinder.findTapTarget(tree, label)?.let { return tree to it }
         }
+        // Scroll-to-find: element may be below the fold (e.g. "Display" in
+        // Settings). Scroll down up to 5 times, re-observing after each
+        // scroll; stop early when the screen stops changing (end of list).
+        var lastSig = TreeSignature.of(session.captureTree())
+        repeat(5) {
+            if (!session.screenDown(screenHeightProvider())) return null
+            sleeper(settleMs)
+            val tree = session.captureTree() ?: return null
+            if (tree.packageName == NodeFinder.SELF_PACKAGE) return null
+            NodeFinder.findTapTarget(tree, label)?.let { return tree to it }
+            val sig = TreeSignature.of(tree)
+            if (sig == lastSig) return null
+            lastSig = sig
+        }
         return null
     }
 
@@ -260,78 +482,100 @@ class TaskExecutor(
     }
 
     private fun typeText(task: PhoneTask.TypeText): Outcome {
-        // Foreground sample first: a stale "we own the window" belief paired
-        // with a self-rooted tree would let us type into our own chat.
         val fg = session.currentForegroundApp()
-        val beforeTree = session.captureTree()
-
-        // P1: guard immediately before dispatch, downstream of approvals.
-        val verdict = SensitiveScreenGuard.inspect(beforeTree, fg)
-        if (verdict is SensitiveScreenGuard.Verdict.Blocked) {
-            return Outcome.Failed(verdict.reason)
+        var tree = session.captureTree()
+        if (tree == null) return Outcome.Failed(
+            "There is no text input field visible on this screen, so I did not type anything.",
+        )
+        val verdict = SensitiveScreenGuard.inspect(tree, fg)
+        if (verdict is SensitiveScreenGuard.Verdict.Blocked) return Outcome.Failed(verdict.reason)
+        // Live screens mutate between captures; only a package change is a
+        // real context switch worth failing closed on.
+        val pkg = tree?.packageName
+        // Tap-to-focus: after tapping a Search icon the field is often
+        // editable but not yet focused (YouTube/Spotify entry failure).
+        // Rank editable candidates, tap best, re-observe, verify focus.
+        if (!hasEditableField(tree)) {
+            val candidate = rankedEditable(tree)
+                ?: return Outcome.Failed(
+                    "There is no text input field visible on this screen, so I did not type anything.",
+                )
+            if (!session.tap(candidate.bounds.centerX, candidate.bounds.centerY))
+                return Outcome.Failed("I found a text field but could not tap it to focus.")
+            sleeper(settleMs)
+            tree = session.captureTree()
+            if (pkg != null && tree?.packageName != null && tree.packageName != pkg)
+                return Outcome.Failed("The app changed while I was focusing the text field, so I did not type.")
+            val guard2 = SensitiveScreenGuard.inspect(tree, session.currentForegroundApp())
+            if (guard2 is SensitiveScreenGuard.Verdict.Blocked) return Outcome.Failed(guard2.reason)
+            if (!hasEditableField(tree) && rankedEditable(tree) == null)
+                return Outcome.Failed("The text field did not take focus, so I did not type anything.")
         }
-
-        // P1: re-capture package-aware; a screen that changed while we were
-        // checking fails CLOSED.
-        val nowTree = session.captureTree()
-        if (TreeSignature.ofWithPackage(nowTree) != TreeSignature.ofWithPackage(beforeTree)) {
-            return Outcome.Failed(
-                "The screen changed while I was checking it, so I did not act.",
-            )
-        }
-
-        // P0: verify there actually IS a focused editable text-field node on
-        // screen BEFORE dispatching. Without this check a dispatch failure
-        // ("ok" == false) was ambiguous — it could mean "no field is focused"
-        // or "the events did not land" — and the honest answer is different
-        // in each case. A focused editable node is positive evidence of a
-        // text target; a merely editable, unfocused one is not, and neither
-        // counts: we never send keystrokes to an arbitrary field. Absence
-        // of a focused editable target fails closed.
-        if (!hasEditableField(nowTree)) {
-            return Outcome.Failed(
-                "There is no focused text input field visible on this screen, so I did not type anything.",
-            )
-        }
-
-        val before = TreeSignature.of(nowTree)
-        val ok = session.typeText(task.text)
-        if (!ok) return Outcome.Failed(
+        val before = TreeSignature.of(tree)
+        if (!session.typeText(task.text)) return Outcome.Failed(
             "I saw the text input field, but the input events could not be dispatched.",
         )
         sleeper(settleMs)
-        val after = TreeSignature.of(session.captureTree())
-        return if (after != before) Outcome.Success("Typed \"${task.text}\".")
-        else Outcome.NoVisibleChange(
-            "I sent the typing event but cannot see the text appear on screen.",
-        )
+        var afterTree = session.captureTree()
+        var polls = 0
+        while (!treeContainsText(afterTree, task.text) && polls < 4) {
+            sleeper(400); polls++; afterTree = session.captureTree()
+        }
+        // Verified completion: typed text must actually be present, a mere
+        // signature change (suggestions/toast) is not success.
+        return when {
+            treeContainsText(afterTree, task.text) -> Outcome.Success("Typed \"${task.text}\".")
+            TreeSignature.of(afterTree) != before -> Outcome.NoVisibleChange(
+                "I sent the typing event and the screen changed, but I cannot confirm \"${task.text}\" is in the field.",
+            )
+            else -> Outcome.NoVisibleChange(
+                "I sent the typing event but cannot see the text appear on screen.",
+            )
+        }
     }
 
-    /** Fully-qualified class names that behave as editable text targets. */
+    private fun treeContainsText(root: UiNode?, needle: String): Boolean {
+        root ?: return false
+        val n = needle.trim().lowercase(); if (n.isEmpty()) return false
+        fun visit(node: UiNode): Boolean =
+            (!node.password && (node.text?.lowercase()?.contains(n) == true)) ||
+                node.children.any(::visit)
+        return visit(root)
+    }
+
+    /** Best editable candidate: enabled, non-password, search/message hints first. */
+    private fun rankedEditable(root: UiNode?): UiNode? {
+        root ?: return null
+        val all = mutableListOf<UiNode>()
+        fun visit(n: UiNode) {
+            if ((n.editable || n.className == EDITABLE_FIELD_CLASS) && n.enabled && !n.password &&
+                n.bounds.right > n.bounds.left && n.bounds.bottom > n.bounds.top) all += n
+            n.children.forEach(::visit)
+        }
+        visit(root)
+        fun score(n: UiNode): Int {
+            val label = ((n.text ?: "") + " " + (n.contentDescription ?: "")).lowercase()
+            var s = 0
+            if (n.focused) s += 100
+            if ("search" in label) s += 50
+            if ("message" in label || "type" in label || "query" in label) s += 40
+            if (n.clickable) s += 10
+            return s
+        }
+        return all.maxByOrNull { score(it) }
+    }
+
     private val EDITABLE_FIELD_CLASS = "android.widget.EditText"
 
-    /**
-     * True when [root]'s tree contains a FOCUSED editable text-field node.
-     *
-     * This is positive evidence of a real text target: arrow keys and taps
-     * move OS focus, and only the focused field receives typed input. A
-     * merely editable-but-unfocused field does NOT count — dispatching
-     * keystrokes into it would mean guessing which field wins the focus,
-     * so the absence of a focused editable target fails closed.
-     */
     private fun hasEditableField(root: UiNode?): Boolean {
         if (root == null) return false
         var found = false
         fun visit(n: UiNode) {
             if (found) return
-            if (n.focused && (n.editable || n.className == EDITABLE_FIELD_CLASS)) {
-                found = true
-                return
-            }
+            if (n.focused && (n.editable || n.className == EDITABLE_FIELD_CLASS)) { found = true; return }
             n.children.forEach(::visit)
         }
-        visit(root)
-        return found
+        visit(root); return found
     }
 
     // --------------------------------------------------------------- wifi
@@ -506,4 +750,5 @@ object TreeSignature {
         return (root.packageName ?: "") + "#" + of(root)
     }
 }
+
 

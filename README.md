@@ -1,9 +1,8 @@
 # OSMO
 
-OSMO is an Android AI assistant that connects cloud AI models to a mobile interface and can carry out selected phone actions with the user's approval.
+OSMO is a native Android AI assistant that connects cloud-hosted language models to a mobile interface and a permission-controlled set of phone actions.
 
-**in future we will try to implemnt small local models in it to make it work offline and localy also you can use your own locally hosted models in it 
-
+OSMO does not run language models on the phone. AI responses require an internet connection and a configured cloud AI provider.
 
 ## What it does today
 
@@ -28,6 +27,7 @@ Phone control requires the user to enable OSMO's Accessibility service in Androi
 - Text-to-speech is not implemented.
 - Image, camera, and audio understanding are not implemented.
 - Notifications are not handled.
+- Conversation history and selected-model persistence need improvement.
 - Automated UI/instrumentation tests are not present.
 - The Anthropic adapter does not yet have dedicated unit tests.
 - Real-device end-to-end behavior still needs broader validation.

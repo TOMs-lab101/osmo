@@ -3,10 +3,16 @@
 
     <!-- P1: the agent talks directly device-to-provider; no developer proxy. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:name=".OsmoApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
@@ -14,6 +20,12 @@
 
         <activity
             android:name=".MainActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Osmo"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ui.web.WebOsmoActivity"
             android:exported="true"
             android:theme="@style/Theme.Osmo"
             android:windowSoftInputMode="adjustResize">
@@ -35,6 +47,13 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/osmo_accessibility_service" />
         </service>
+        <service
+            android:name=".control.ScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+        <service
+            android:name=".ui.FloatingAssistantService"
+            android:exported="false" />
     </application>
 
     <queries>
@@ -44,3 +63,4 @@
         </intent>
     </queries>
 </manifest>
+

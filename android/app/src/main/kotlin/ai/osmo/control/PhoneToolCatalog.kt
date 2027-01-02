@@ -30,6 +30,14 @@ object PhoneToolCatalog {
         homeTool(),
         backTool(),
         typeTextTool(),
+        observeScreenTool(),
+        swipeTool(),
+        longPressTool(),
+        recentsTool(),
+        notificationsTool(),
+        submitTool(),
+        clearTextTool(),
+        waitForTool(),
     )
 
     fun createRegistry(): ToolRegistry = ToolRegistry(createToolDefinitions())
@@ -46,6 +54,8 @@ object PhoneToolCatalog {
         append("\n- Tools that require approval pause the run for a typed \"approve\" / \"approve all\" from the user; you never grant approval yourself and chat text is never treated as consent.")
         append("\n- If a tool result status is REQUIRES_APPROVAL, stop the turn and tell the user an approval is needed.")
         append("\n- If a tool result status is FAILED, report the real failure; never claim an action succeeded without a successful result.")
+        append("\n- For any search request (e.g. 'search Apple on Google'), call web_search with the query. Never just open the Google app and stop.")
+        append("\n- Ordinary actions run immediately; only high-impact actions ask approval. Do not ask the user for approval yourself.")
     }
 
     // ------------------------------------------------------------------ tools
@@ -162,6 +172,28 @@ object PhoneToolCatalog {
     )
 
     /** Types into the focused input field; always needs approval. */
+    /** Read-only observation so the agent plans from real screen state. */
+    private fun observeScreenTool() = ToolDefinition(
+        name = "observe_screen",
+        description = "Reads the current screen: foreground app and visible text/elements. " +
+            "Read-only, no side effect, approval not required. Call this before acting " +
+            "and after actions to verify results instead of assuming success.",
+        arguments = JsonSchema(type = JsonType.OBJECT, properties = emptyMap(), required = emptySet()),
+    )
+
+    private fun swipeTool() = ToolDefinition(
+        name = "swipe",
+        description = "Swipes left or right on the screen (for tabs, galleries, dismissing cards). " +
+            "Approval: not required; result is verified against the screen afterwards.",
+        arguments = JsonSchema(
+            type = JsonType.OBJECT,
+            properties = mapOf(
+                "direction" to JsonSchema(JsonType.STRING, minLength = 4, maxLength = 5),
+            ),
+            required = setOf("direction"),
+        ),
+    )
+
     private fun typeTextTool() = ToolDefinition(
         name = "type_text",
         description = "Types text into the currently focused text input field on the screen. " +
@@ -174,5 +206,40 @@ object PhoneToolCatalog {
             required = setOf("text"),
         ),
     )
-}
 
+    private fun longPressTool() = ToolDefinition(
+        name = "long_press",
+        description = "Long-presses the visible element with the given label (context menus). Ordinary labels run immediately; high-impact labels need approval.",
+        arguments = JsonSchema(JsonType.OBJECT, mapOf("label" to JsonSchema(JsonType.STRING, minLength = 1, maxLength = 200)), setOf("label")),
+    )
+
+    private fun recentsTool() = ToolDefinition(
+        name = "recents",
+        description = "Opens the recent-apps overview. Approval: not required.",
+        arguments = JsonSchema(type = JsonType.OBJECT, properties = emptyMap(), required = emptySet()),
+    )
+
+    private fun notificationsTool() = ToolDefinition(
+        name = "notifications",
+        description = "Opens the notification shade. Approval: not required.",
+        arguments = JsonSchema(type = JsonType.OBJECT, properties = emptyMap(), required = emptySet()),
+    )
+
+    private fun submitTool() = ToolDefinition(
+        name = "submit",
+        description = "Submits the focused field via its IME action (search/go/enter). Consequential: approval required.",
+        arguments = JsonSchema(type = JsonType.OBJECT, properties = emptyMap(), required = emptySet()),
+    )
+
+    private fun clearTextTool() = ToolDefinition(
+        name = "clear_text",
+        description = "Clears text in the focused field. Approval: not required.",
+        arguments = JsonSchema(type = JsonType.OBJECT, properties = emptyMap(), required = emptySet()),
+    )
+
+    private fun waitForTool() = ToolDefinition(
+        name = "wait_for",
+        description = "Waits up to 10 seconds for text to become visible, then reports whether it appeared. Read-only.",
+        arguments = JsonSchema(JsonType.OBJECT, mapOf("text" to JsonSchema(JsonType.STRING, minLength = 1, maxLength = 200)), setOf("text")),
+    )
+}

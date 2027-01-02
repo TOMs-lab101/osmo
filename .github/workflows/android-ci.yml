@@ -1,0 +1,117 @@
+name: OSMO verification
+
+on:
+  push:
+    branches: [work/release-readiness]
+  pull_request:
+    branches: [work/release-readiness]
+  workflow_dispatch:
+
+concurrency:
+  group: osmo-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: Unit tests and debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Make Gradle wrapper executable
+        run: chmod +x android/gradlew
+      - name: Set up Android SDK path
+        run: |
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+      - name: Run unit tests
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest --no-parallel -Dorg.gradle.jvmargs="-Xmx2g"
+      - name: Build debug APK
+        if: always()
+        working-directory: android
+        run: ./gradlew :app:assembleDebug --no-parallel -Dorg.gradle.jvmargs="-Xmx2g"
+      - name: Upload APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: osmo-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: ignore
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: osmo-unit-test-reports
+          path: |
+            android/app/build/reports/tests/
+            android/app/build/test-results/
+          if-no-files-found: ignore
+
+  emulator-e2e:
+    name: UIAutomator end-to-end tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Make Gradle wrapper executable
+        run: chmod +x android/gradlew
+      - name: Run connected Android instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            mkdir -p emulator-artifacts
+            adb wait-for-device
+            adb shell getprop sys.boot_completed | grep -q 1
+            echo "EMULATOR_BOOTED" | tee emulator-artifacts/stage.txt
+            "$GITHUB_WORKSPACE/android/gradlew" -p "$GITHUB_WORKSPACE/android" :app:connectedDebugAndroidTest --no-parallel -Dorg.gradle.jvmargs="-Xmx2g"
+            echo "E2E_TESTS_PASSED" | tee -a ../emulator-artifacts/stage.txt
+            adb logcat -d > ../emulator-artifacts/logcat.txt
+            adb exec-out screencap -p > ../emulator-artifacts/final.png
+      - name: Capture emulator failure evidence
+        if: failure()
+        timeout-minutes: 2
+        run: |
+          mkdir -p emulator-artifacts
+          timeout 30 adb logcat -d > emulator-artifacts/logcat-failure.txt || true
+          timeout 30 adb exec-out screencap -p > emulator-artifacts/failure.png || true
+          adb kill-server || true
+          if [ ! -f emulator-artifacts/stage.txt ]; then
+            echo "::error::EMULATOR STARTUP FAILURE"
+          elif ! grep -q E2E_TESTS_PASSED emulator-artifacts/stage.txt; then
+            echo "::error::INSTRUMENTATION OR FUNCTIONAL TEST FAILURE"
+          fi
+      - name: Upload emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: osmo-emulator-evidence
+          path: |
+            emulator-artifacts/
+            android/app/build/reports/androidTests/
+            android/app/build/outputs/androidTest-results/
+          if-no-files-found: ignore

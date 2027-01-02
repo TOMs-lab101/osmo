@@ -499,7 +499,7 @@ class OpenAiProvider(
                         "role",
                         JsonValue.StringValue(if (message.role == MessageRole.SYSTEM) "system" else "user"),
                     )
-                    put("content", JsonValue.StringValue(renderContent(message)))
+                    put("content", renderContentValue(message))
                 }
             }
             MessageRole.TOOL -> {
@@ -558,8 +558,32 @@ class OpenAiProvider(
             when (part) {
                 is MessageContent.Text -> part.text
                 is MessageContent.Json -> WireJson.write(part.value)
+                is MessageContent.Image -> "[image attached]"
             }
         }
+
+    /** OpenAI vision format: content parts array when an image is present. */
+    private fun renderContentValue(message: ConversationMessage): JsonValue {
+        val images = message.content.filterIsInstance<MessageContent.Image>()
+        if (images.isEmpty()) return JsonValue.StringValue(renderContent(message))
+        val parts = ArrayList<JsonValue>()
+        val text = renderContent(message)
+        if (text.isNotBlank()) {
+            parts += buildJson {
+                put("type", JsonValue.StringValue("text"))
+                put("text", JsonValue.StringValue(text))
+            }
+        }
+        images.forEach { image ->
+            parts += buildJson {
+                put("type", JsonValue.StringValue("image_url"))
+                put("image_url", buildJson {
+                    put("url", JsonValue.StringValue("data:${image.mimeType};base64,${image.base64Data}"))
+                })
+            }
+        }
+        return JsonValue.ArrayValue(parts)
+    }
 
     private fun buildJson(block: LinkedHashMap<String, JsonValue>.() -> Unit): JsonValue.ObjectValue =
         JsonValue.ObjectValue(LinkedHashMap<String, JsonValue>().apply(block))
@@ -626,4 +650,5 @@ class OpenAiProvider(
         private const val MAX_STREAM_BYTES = 64L * 1024 * 1024
     }
 }
+
 

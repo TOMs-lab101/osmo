@@ -15,12 +15,17 @@ class OsmoApplication : Application() {
     lateinit var providerRuntime: ProviderRuntime
         private set
 
+    lateinit var historyRepository: ai.osmo.data.HistoryRepository
+        private set
+
     override fun onCreate() {
         super.onCreate()
         providerRuntime = ProviderRuntime(
             credentials = SecretKeystoreStore(this),
             prefs = this.getSharedPreferences(ProviderRuntime.STORE_NAME, Context.MODE_PRIVATE),
         )
+        historyRepository = ai.osmo.data.HistoryRepository(ai.osmo.data.OsmoDatabase.get(this))
     }
 }
+
 

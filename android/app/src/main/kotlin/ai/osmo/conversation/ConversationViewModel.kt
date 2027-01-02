@@ -36,6 +36,7 @@ data class ConversationUiState(
     val messages: List<ai.osmo.data.Message> = emptyList(),
     /** True while an AI turn is in flight; screens may show an honest "working" indicator. */
     val isThinking: Boolean = false,
+    val timeline: List<String> = emptyList(),
 )
 
 /**
@@ -71,6 +72,7 @@ class ConversationViewModel(
     private val providerRuntime: ProviderRuntime? = null,
     /** Injectable P0 tool execution gateway; defaults to the control-layer bridge. */
     private val toolExecutionGateway: ToolExecutionGateway? = null,
+    private val history: ai.osmo.data.HistoryRepository? = null,
 ) : ViewModel() {
 
     /**
@@ -102,12 +104,61 @@ class ConversationViewModel(
     var selectedModel by mutableStateOf<ModelInfo?>(null)
         private set
 
+    /** Active persisted thread; "main" is the original thread. */
+    @Volatile var activeHistoryId: String = HISTORY_CONVERSATION_ID
+        private set
+
+    /** Enabled user memories, injected into the system prompt. */
+    @Volatile private var userMemories: List<String> = emptyList()
+    fun setUserMemories(memories: List<String>) { userMemories = memories.take(50) }
+
+    fun newConversation() {
+        replaceActiveTurn()
+        activeHistoryId = "conv-" + System.currentTimeMillis()
+        engine.restore(emptyList())
+        engine.ensureNextIdAtLeast(System.currentTimeMillis())
+        uiStateData = uiState.copy(draft = "", messages = emptyList(), timeline = emptyList())
+    }
+
+    fun openConversation(id: String) {
+        if (id.isBlank() || id == activeHistoryId) return
+        replaceActiveTurn()
+        activeHistoryId = id
+        val repo = history ?: run {
+            engine.restore(emptyList()); uiStateData = uiState.copy(messages = emptyList()); return
+        }
+        uiScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val restored = repo.loadMessages(id)
+            if (activeHistoryId != id) return@launch
+            engine.restore(restored)
+            engine.ensureNextIdAtLeast(System.currentTimeMillis())
+            syncMessages()
+        }
+    }
+
+    fun deleteConversation(id: String) {
+        val repo = history ?: return
+        uiScope.launch(kotlinx.coroutines.Dispatchers.IO) { repo.deleteConversation(id) }
+        if (id == activeHistoryId) newConversation()
+    }
+
     init {
+        history?.let { repo ->
+            uiScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val restored = repo.loadMessages(HISTORY_CONVERSATION_ID)
+                if (restored.isNotEmpty() && engine.messages.isEmpty()) {
+                    engine.restore(restored)
+                    engine.ensureNextIdAtLeast(System.currentTimeMillis())
+                    syncMessages()
+                }
+            }
+        }
         providerRuntime?.let { shared ->
             uiScope.launch {
                 shared.version.collect {
                     val registry = ProviderRegistry(shared.currentProviders())
                     runtime = ConversationRuntime(registry, toolExecutionGateway ?: ControlToolGateway { controlCoordinatorProvider() })
+                    restoreSelectedModel()
                     val model = selectedModel
                     if (model != null && registry.find(model.identity) == null) {
                         selectedModel = null
@@ -135,6 +186,9 @@ class ConversationViewModel(
     /** Monotonic guard token; every launched turn carries its own value. */
     private var turnToken = 0L
     private var activeTurn: TurnContext? = null
+    private var activeTaskRunId: Long? = null
+    private var lastRequestText: String? = null
+    private var fallbackAttempted: Boolean = false
     private val conversationId = ConversationId("ui-chat")
 
     private inner class TurnContext(
@@ -144,12 +198,44 @@ class ConversationViewModel(
         var job: Job? = null
     }
 
+    /** Image attached from + menu / camera, consumed by next turn only. */
+    @Volatile private var pendingImage: MessageContent.Image? = null
+    fun attachImage(base64: String, mime: String) {
+        if (base64.isNotBlank()) pendingImage = MessageContent.Image(base64Data = base64, mimeType = mime.ifBlank { "image/jpeg" })
+    }
+
     fun onDraftChange(text: String) {
         uiStateData = uiState.copy(draft = text)
     }
 
     fun selectModel(info: ModelInfo) {
         selectedModel = info
+        providerRuntime?.selectModel(info.identity.providerId.value, info.identity.modelId.value)
+    }
+
+    /** Restores persisted model selection (or provider defaultModel) at startup. */
+    private fun restoreSelectedModel() {
+        val shared = providerRuntime ?: return
+        if (selectedModel != null) return
+        val persisted = shared.selectedModel()
+        val config = persisted?.let { (pid, _) -> shared.configs().firstOrNull { it.id == pid } }
+            ?: shared.selectedConfig()
+            ?: shared.configs().firstOrNull { it.defaultModel != null }
+            ?: return
+        val modelId = persisted?.second ?: config.defaultModel ?: return
+        selectedModel = ModelInfo(
+            identity = ai.osmo.provider.ModelIdentity(
+                ai.osmo.provider.ProviderId(config.id),
+                ai.osmo.provider.ModelId(modelId),
+            ),
+        )
+    }
+
+    /** User-facing stop control: cancels the in-flight turn, keeping partial output. */
+    fun cancelActiveTurn() {
+        if (activeTurn == null) return
+        replaceActiveTurn()
+        engine.record(MessageRole.SYSTEM, "Stopped. The current task was cancelled.")?.let { syncMessages() }
     }
 
     fun sendMessage() {
@@ -193,6 +279,13 @@ class ConversationViewModel(
 
         val activeCoordinator = ensureCoordinator(service)
         val turn = activeCoordinator.handleUserText(text)
+        // Deterministic phone commands are real tasks: record them too.
+        history?.let { repo ->
+            uiScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val id = repo.startTask(raw, null, null)
+                repo.finishTask(id, "COMPLETED", turn.agentMessages.joinToString(" ").take(300))
+            }
+        }
         append(turn.agentMessages, userText = raw)
     }
 
@@ -203,8 +296,10 @@ class ConversationViewModel(
      * is cancelled and replaced first; partial output of the replaced turn
      * is kept visible.
      */
-    private fun startAiTurn(rawText: String) {
+    private fun startAiTurn(rawText: String, isFallback: Boolean = false) {
         replaceActiveTurn()
+        lastRequestText = rawText
+        if (!isFallback) fallbackAttempted = false
 
         val model = selectedModel
         if (model == null) {
@@ -219,7 +314,28 @@ class ConversationViewModel(
             return
         }
 
-        val userMessage = engine.recordUser(rawText) ?: return
+        // Capability validation: a model known not to support tool calling
+        // must never be given phone-operator tasks silently.
+        if (model.supportsTools == false) {
+            engine.recordUser(rawText)
+            engine.record(
+                MessageRole.SYSTEM,
+                "The selected model does not support tool calling, so it cannot operate the phone. " +
+                    "Pick a tool-capable model in Settings for agent tasks.",
+            )
+            syncMessages()
+            uiStateData = uiState.copy(draft = "")
+            return
+        }
+
+        // Fallback retry reuses the already-recorded user message so the
+        // conversation never shows (or sends) the same request twice.
+        val userMessage = if (isFallback) {
+            engine.messages.lastOrNull { it.role == MessageRole.USER && it.text == rawText }
+                ?: engine.recordUser(rawText) ?: return
+        } else {
+            engine.recordUser(rawText) ?: return
+        }
         val turnKey = userMessage.id
         syncMessages()
         uiStateData = uiState.copy(draft = "", isThinking = true)
@@ -235,9 +351,18 @@ class ConversationViewModel(
             messages = buildPromptMessages(turnKey, turnId),
             options = ChatOptions(model.identity),
             tools = tools,
+            // Agent tasks need real headroom: observe/act/verify per step.
+            // 8 rounds hit LIMIT_REACHED on ordinary phone tasks.
+            maxModelRounds = 24,
+            maxToolCalls = 48,
         )
 
         activeTurn = turnContext
+        history?.let { repo ->
+            uiScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                activeTaskRunId = repo.startTask(rawText, model.identity.providerId.value, model.identity.modelId.value)
+            }
+        }
         val turnJob = uiScope.launch {
             try {
                 runtime.runTurn(request, terminalObserver = { terminal ->
@@ -270,16 +395,29 @@ class ConversationViewModel(
 
     /** Builds the provider prompt from the current engine history, prefixed with dynamically generated capability instructions. */
     private fun buildPromptMessages(turnKey: Long, turnId: TurnId): List<ai.osmo.provider.ConversationMessage> {
-        val capabilityMessage = ai.osmo.provider.ConversationMessage(
-            id = MessageId("capability-instructions"),
+        val systemMessage = ai.osmo.provider.ConversationMessage(
+            id = MessageId("osmo-system"),
             conversationId = conversationId,
             turnId = turnId,
             role = ProviderMessageRole.SYSTEM,
-            content = listOf(MessageContent.Text(PhoneToolCatalog.capabilityInstructions())),
+            content = listOf(MessageContent.Text(
+                SystemPrompt.compose(
+                    accessibilityEnabled = OsmoAccessibilityService.instance != null,
+                    modelId = selectedModel?.identity?.modelId?.value,
+                    providerId = selectedModel?.identity?.providerId?.value,
+                    dateLine = java.text.SimpleDateFormat("EEE yyyy-MM-dd HH:mm", java.util.Locale.US)
+                        .format(java.util.Date()),
+                    capabilityInstructions = PhoneToolCatalog.capabilityInstructions() +
+                        if (userMemories.isEmpty()) "" else
+                            "\n\nUser-saved memories (honour these preferences):\n" +
+                            userMemories.joinToString("\n") { "- " + it.take(300) },
+                )
+            )),
             createdAtEpochMillis = System.currentTimeMillis(),
         )
-        return listOf(capabilityMessage) + engine.messages
-            .filterNot { it.role == MessageRole.AGENT && it.text.isBlank() } // drop the empty live draft
+        // Bounded user/agent context only; local SYSTEM notices never leave
+        // the device as prompt messages.
+        return listOf(systemMessage) + SystemPrompt.selectContext(engine.messages)
             .map { ui ->
                 ai.osmo.provider.ConversationMessage(
                     id = MessageId("ui-${ui.role.name.lowercase()}-${ui.id}"),
@@ -290,7 +428,40 @@ class ConversationViewModel(
                         MessageRole.AGENT -> ProviderMessageRole.ASSISTANT
                         MessageRole.SYSTEM -> ProviderMessageRole.SYSTEM
                     },
-                    content = listOf(MessageContent.Text(ui.text)),
+                    content = buildList {
+                        add(MessageContent.Text(ui.text))
+                        if (ui.id == turnKey) {
+                            val attached = pendingImage; pendingImage = null
+                            if (attached != null) {
+                                val model = selectedModel
+                                val visionCapable = model != null &&
+                                    (model.supportsVision == true ||
+                                        ai.osmo.routing.knownVisionModel(model.identity.modelId.value))
+                                if (visionCapable) add(attached)
+                                else uiStateData = uiState.copy(timeline = (uiState.timeline + "Attached image skipped: selected model is not vision-capable").takeLast(20))
+                            }
+                        }
+                        if (ui.id == turnKey) {
+                            val summary = OsmoAccessibilityService.instance?.observeScreen()
+                            val image = ai.osmo.control.VisionObservation.screenshotIfNeeded(summary)
+                            if (image != null) {
+                                val model = selectedModel
+                                val visionCapable = model != null &&
+                                    (model.supportsVision == true ||
+                                        ai.osmo.routing.knownVisionModel(model.identity.modelId.value))
+                                if (visionCapable) {
+                                    add(image)
+                                    uiStateData = uiState.copy(
+                                        timeline = (uiState.timeline + "Screenshot attached for vision model").takeLast(20),
+                                    )
+                                } else {
+                                    uiStateData = uiState.copy(
+                                        timeline = (uiState.timeline + "Screenshot skipped: selected model is not vision-capable").takeLast(20),
+                                    )
+                                }
+                            }
+                        }
+                    },
                     createdAtEpochMillis = ui.at,
                 )
             }
@@ -302,6 +473,12 @@ class ConversationViewModel(
             is RuntimeEvent.TurnStarted -> engine.startStreamingAgent(ctx.turnKey)
             is RuntimeEvent.ModelUpdate -> {
                 val delta = event.event
+                if (delta is ProviderStreamEvent.Started) {
+                    // New model round (e.g. after tool results): open a fresh
+                    // draft so streamed text is never dropped.
+                    engine.startStreamingAgent(ctx.turnKey)
+                    return
+                }
                 if (delta !is ProviderStreamEvent.ContentDelta) return
                 val text = delta.delta
                 if (text !is MessageContent.Text) return
@@ -321,8 +498,13 @@ class ConversationViewModel(
                     syncMessages()
                 }
             }
-            is RuntimeEvent.ToolStarted -> Unit
+            is RuntimeEvent.ToolStarted -> {
+                uiStateData = uiState.copy(timeline = (uiState.timeline + "Running tool: ${event.call.name}").takeLast(20))
+            }
             is RuntimeEvent.ToolFinished -> {
+                uiStateData = uiState.copy(
+                    timeline = (uiState.timeline + "Tool ${event.result.status.name.lowercase()}").takeLast(20),
+                )
                 if (event.result.status == ToolExecutionStatus.DENIED) {
                     engine.record(
                         MessageRole.SYSTEM,
@@ -343,6 +525,15 @@ class ConversationViewModel(
         }
         activeTurn = null
         uiStateData = uiState.copy(isThinking = false)
+        history?.let { repo ->
+            val runId = activeTaskRunId
+            activeTaskRunId = null
+            if (runId != null) {
+                uiScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    repo.finishTask(runId, terminal.status.name, terminal.error?.message)
+                }
+            }
+        }
         when (terminal.status) {
             TurnTerminalStatus.COMPLETED -> {
                 engine.finalizeStreamingAgent(ctx.turnKey, null)?.let { syncMessages() }
@@ -361,6 +552,18 @@ class ConversationViewModel(
             }
             TurnTerminalStatus.FAILED -> {
                 engine.abortStreamingAgent(ctx.turnKey)
+                if (!fallbackAttempted && terminal.error?.retryable == true && tryFallbackModel()) {
+                    fallbackAttempted = true
+                    val retryText = lastRequestText
+                    if (retryText != null) {
+                        engine.record(
+                            MessageRole.SYSTEM,
+                            "Provider failed. Switched to ${selectedModel?.identity?.modelId?.value} and retrying.",
+                        )?.let { syncMessages() }
+                        startAiTurn(retryText, isFallback = true)
+                        return
+                    }
+                }
                 val error = terminal.error
                 engine.record(
                     MessageRole.SYSTEM,
@@ -377,11 +580,55 @@ class ConversationViewModel(
         }
     }
 
+    /**
+     * Router-driven fallback: builds registry entries from configured
+     * providers (default/manual models, tool support unknown unless the
+     * current model proved it) and selects a different compatible model.
+     * Returns false when no alternative exists; never downgrades silently.
+     */
+    private fun tryFallbackModel(): Boolean {
+        val shared = providerRuntime ?: return false
+        val current = selectedModel?.identity ?: return false
+        val entries = shared.configs().flatMap { config ->
+            val modelIds = listOfNotNull(config.defaultModel) + config.manualModels
+            modelIds.distinct().map { modelId ->
+                ai.osmo.routing.ModelRegistryEntry(
+                    identity = ai.osmo.provider.ModelIdentity(
+                        ai.osmo.provider.ProviderId(config.id),
+                        ai.osmo.provider.ModelId(modelId),
+                    ),
+                    // Tool support is unknown for configured models until
+                    // probed; do not claim it. Fallback is text-capable.
+                    capabilities = setOf(ai.osmo.routing.Capability.TEXT),
+                    supportsToolCalling = null,
+                    supportsStreaming = null,
+                )
+            }
+        }
+        val decision = ai.osmo.routing.ModelRouter.select(
+            entries,
+            ai.osmo.routing.RoutingRequest(
+                required = setOf(ai.osmo.routing.Capability.TEXT),
+            ),
+            failed = setOf(current),
+        )
+        val selected = (decision as? ai.osmo.routing.RoutingDecision.Selected)?.entry ?: return false
+        selectModel(ModelInfo(identity = selected.identity))
+        return true
+    }
+
     /** Rebuilds the visible message list from the engine, hiding blank live drafts. */
     private fun syncMessages() {
-        uiStateData = uiState.copy(
-            messages = engine.messages.filterNot { it.role == MessageRole.AGENT && it.text.isBlank() },
-        )
+        val visible = engine.messages.filterNot { it.role == MessageRole.AGENT && it.text.isBlank() }
+        uiStateData = uiState.copy(messages = visible)
+        // Persist off the UI thread; upserts are idempotent by message id.
+        history?.let { repo ->
+            val snapshot = visible
+            uiScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val target = activeHistoryId
+                snapshot.forEach { repo.recordMessage(target, it) }
+            }
+        }
     }
 
     // ------------------------------------------------------------- phone path (unchanged)
@@ -396,7 +643,8 @@ class ConversationViewModel(
                 engine.record(MessageRole.AGENT, msg)?.let { add(it) }
             }
         }
-        uiStateData = uiState.copy(draft = "", messages = uiState.messages + added)
+        uiStateData = uiState.copy(draft = "")
+        syncMessages()
     }
 
     private fun accessibilityDisabledMessage(): String =
@@ -421,6 +669,18 @@ class ConversationViewModel(
      * live accessibility service. Fails closed (throws) when the service is not
      * bound, which the runtime turns into an honest tool failure.
      */
+    /** Pending approval description for the Approvals section, if any. */
+    fun pendingApproval(): String? = coordinator?.pendingApprovalDescription()
+    fun pendingApprovalInfo() = coordinator?.pendingApprovalInfo()
+    /** Card decision: only the exact pending id may decide; stale/expired
+     *  cards fail closed. Execution result arrives as normal agent
+     *  messages from the coordinator - never claimed before it runs. */
+    fun decideApproval(id: Long, approve: Boolean): Boolean {
+        val info = coordinator?.pendingApprovalInfo() ?: return false
+        if (info.id != id) return false
+        onDraftChange(if (approve) "approve" else "deny"); sendMessage(); return true
+    }
+
     private fun controlCoordinatorProvider(): ControlCoordinator {
         val service = OsmoAccessibilityService.instance
             ?: throw IllegalStateException(
@@ -440,6 +700,7 @@ class ConversationViewModel(
     }
 
     companion object {
+        const val HISTORY_CONVERSATION_ID = "main"
         const val NO_MODEL_SELECTED_NOTICE =
             "I heard you, but no AI model is selected yet — so there is nothing that can answer. " +
                 "Connect a provider and pick a model, then ask again."

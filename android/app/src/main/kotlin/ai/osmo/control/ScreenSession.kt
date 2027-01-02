@@ -23,6 +23,10 @@ interface ScreenSession {
     fun screenDown(screenHeightPx: Int): Boolean
     fun screenUp(screenHeightPx: Int): Boolean
 
+    /** Horizontal swipe; default unsupported so test fakes stay valid. */
+    fun swipeLeft(screenWidthPx: Int): Boolean = false
+    fun swipeRight(screenWidthPx: Int): Boolean = false
+
     fun goHome(): Boolean
     fun goBack(): Boolean
 
@@ -48,5 +52,11 @@ interface ScreenSession {
      * no editable field has focus or the input could not be committed.
      */
     fun typeText(text: String): Boolean
+
+    fun longPress(x: Int, y: Int): Boolean = false
+    fun pressRecents(): Boolean = false
+    fun openNotifications(): Boolean = false
+    fun submitFocused(): Boolean = false
+    fun clearFocusedText(): Boolean = false
 }
 

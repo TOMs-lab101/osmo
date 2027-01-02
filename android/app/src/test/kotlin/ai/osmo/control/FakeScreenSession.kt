@@ -37,6 +37,7 @@ class FakeScreenSession : ScreenSession {
     var screenUpResult = true
 
     var goHomeResult = true
+    var onGoHome: (() -> Unit)? = null
     var goBackResult = true
     val homeCalls get() = dispatchCount
     val openedLabels = mutableListOf<String>()
@@ -89,7 +90,7 @@ class FakeScreenSession : ScreenSession {
     }
 
     override fun goHome(): Boolean {
-        if (goHomeResult) dispatchCount++
+        if (goHomeResult) { dispatchCount++; onGoHome?.invoke() }
         return goHomeResult
     }
 

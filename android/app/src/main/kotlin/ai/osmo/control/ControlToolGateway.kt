@@ -67,9 +67,16 @@ class ControlToolGateway(
             }
             ActionPolicy.PolicyVerdict.GRANTED -> {
                 val turn = coordinatorFactory().executeTask(task)
+                // A dispatched tool is not a succeeded task: failure and
+                // no-visible-change outcomes report FAILED to the model.
+                val failed = turn.agentMessages.any { message ->
+                    val m = message.lowercase()
+                    m.contains("could not") || m.contains("cannot see") ||
+                        m.contains("internal error") || m.contains("refuse")
+                }
                 ToolCallResult(
                     callId = call.id,
-                    status = ToolExecutionStatus.SUCCEEDED,
+                    status = if (failed) ToolExecutionStatus.FAILED else ToolExecutionStatus.SUCCEEDED,
                     content = turn.agentMessages.map { MessageContent.Text(it) },
                 )
             }
@@ -94,6 +101,21 @@ class ControlToolGateway(
         "home" -> PhoneTask.Home
         "back" -> PhoneTask.Back
         "type_text" -> call.arguments.fields["text"]?.stringValue()?.let { PhoneTask.TypeText(it) }
+        "observe_screen" -> PhoneTask.ObserveScreen
+        "swipe" -> call.arguments.fields["direction"]?.stringValue()?.let {
+            runCatching { PhoneTask.Swipe(SwipeDirection.valueOf(it.uppercase())) }.getOrNull()
+        }
+        "long_press" -> call.arguments.fields["label"]?.stringValue()?.let { PhoneTask.LongPress(it) }
+        "recents" -> PhoneTask.Recents
+        "notifications" -> PhoneTask.Notifications
+        "submit" -> PhoneTask.Submit
+        "clear_text" -> PhoneTask.ClearText
+        "wait_for" -> call.arguments.fields["text"]?.stringValue()?.let { PhoneTask.WaitFor(it) }
+        "tap_index" -> {
+            val index = call.arguments.fields["index"]?.let { (it as? JsonValue.NumberValue)?.value?.toInt() }
+            val fp = call.arguments.fields["fingerprint"]?.stringValue()
+            if (index != null && fp != null) PhoneTask.TapIndex(index, fp) else null
+        }
         else -> null
     }
 
@@ -108,6 +130,18 @@ class ControlToolGateway(
         PhoneTask.Home -> "home"
         PhoneTask.Back -> "back"
         is PhoneTask.TypeText -> "type ${task.text}"
+        PhoneTask.ObserveScreen -> "observe screen"
+        is PhoneTask.Swipe -> "swipe ${task.direction.name.lowercase()}"
+        is PhoneTask.LongPress -> "long press ${task.label}"
+        PhoneTask.Recents -> "recents"
+        PhoneTask.Notifications -> "notifications"
+        PhoneTask.Submit -> "submit"
+        PhoneTask.ClearText -> "clear text"
+        is PhoneTask.WaitFor -> "wait for ${task.text}"
+        is PhoneTask.TapIndex -> "tap element ${task.index}"
+        is PhoneTask.TapSequence -> "tap ${task.labels.joinToString(" ")}"
+        is PhoneTask.InspectScreen -> "inspect the screen"
+        is PhoneTask.TapCoordinates -> "tap (${task.x}, ${task.y})"
     }
 
     private fun refusalMessage(task: PhoneTask): String = when (task) {
@@ -120,6 +154,18 @@ class ControlToolGateway(
         PhoneTask.Home -> "I can't do \"go home\" — I refuse destructive or privacy-sensitive actions."
         PhoneTask.Back -> "I can't do \"go back\" — I refuse destructive or privacy-sensitive actions."
         is PhoneTask.TypeText -> "I can't do \"type \"${task.text}\"\" — I refuse destructive or privacy-sensitive actions."
+        PhoneTask.ObserveScreen -> "I can't look at the screen right now."
+        is PhoneTask.Swipe -> "I can't swipe right now."
+        is PhoneTask.LongPress -> "I can't long-press that."
+        PhoneTask.Recents -> "I can't open recents right now."
+        PhoneTask.Notifications -> "I can't open notifications right now."
+        PhoneTask.Submit -> "I can't submit that."
+        PhoneTask.ClearText -> "I can't clear that field."
+        is PhoneTask.WaitFor -> "I can't wait for that."
+        is PhoneTask.TapIndex -> "I can't tap that element."
+        is PhoneTask.TapSequence -> "I can't tap that sequence."
+        is PhoneTask.InspectScreen -> "I can't inspect that."
+        is PhoneTask.TapCoordinates -> "I can't tap there."
     }
 
     private fun JsonValue?.stringValue(): String? = when (this) {
@@ -127,4 +173,5 @@ class ControlToolGateway(
         else -> null
     }
 }
+
 

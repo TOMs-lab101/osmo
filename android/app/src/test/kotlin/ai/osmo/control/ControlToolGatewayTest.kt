@@ -81,7 +81,7 @@ class ControlToolGatewayTest {
             treeSupplier = { TestTrees.node(children = listOf(TestTrees.row("Display"))) }
         }
         val coordinator = coordinator(session)
-        val result = ControlToolGateway { coordinator }.execute(tapCall("Display"), tapDefinition())
+        val result = ControlToolGateway { coordinator }.execute(tapCall("Send"), tapDefinition())
 
         assertEquals(ToolExecutionStatus.REQUIRES_APPROVAL, result.status)
         val text = result.content.filterIsInstance<MessageContent.Text>().joinToString { it.text }
@@ -95,7 +95,13 @@ class ControlToolGatewayTest {
     fun `immediately permitted task runs and reports success`() = runBlocking {
         val session = FakeScreenSession().apply {
             foreground = "com.android.settings"
-            treeSupplier = { TestTrees.node(children = listOf(TestTrees.row("Display"))) }
+            // Real Home changes the screen; simulate launcher appearing.
+            var homePressed = false
+            treeSupplier = {
+                if (homePressed) TestTrees.node(children = listOf(TestTrees.row("Launcher")))
+                else TestTrees.node(children = listOf(TestTrees.row("Display")))
+            }
+            onGoHome = { homePressed = true }
         }
         val coordinator = coordinator(session)
         val result = ControlToolGateway { coordinator }.execute(homeCall(), homeDefinition())

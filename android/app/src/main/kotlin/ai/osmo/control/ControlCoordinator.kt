@@ -17,7 +17,7 @@ package ai.osmo.control
 class ControlCoordinator(
     private val session: ScreenSession,
     private val screenHeightProvider: () -> Int,
-    private val sleeper: (Long) -> Unit = { },
+    private val sleeper: (Long) -> Unit = { ms -> if (ms > 0) try { Thread.sleep(ms) } catch (_: InterruptedException) { Thread.currentThread().interrupt() } },
     /** Injectable clock so approval TTL behavior is testable on the JVM.
      *  Default is a monotonic millisecond clock: wall-clock changes (user
      *  changing the system time) must not extend an approval's lifetime. */
@@ -42,6 +42,21 @@ class ControlCoordinator(
     )
 
     private var pending: PendingRun? = null
+    private var nextApprovalId = 0L
+
+    /** Real pending approval for UI cards. id is single-use: a decision
+     *  carrying a stale id must never consume a newer request. */
+    data class PendingApproval(val id: Long, val description: String,
+        val remainingSteps: Int, val expiresInMs: Long)
+    @Synchronized
+    fun pendingApprovalInfo(): PendingApproval? = pending?.let {
+        PendingApproval(it.id, describe(it.task), it.remaining.size,
+            (it.expiresAtMs - clock()).coerceAtLeast(0L))
+    }
+
+    /** Description of the step waiting for approval, for the Approvals UI. */
+    @Synchronized
+    fun pendingApprovalDescription(): String? = pending?.let { describe(it.task) }
 
     /** What the coordinator wants appended to the conversation. */
     data class Turn(
@@ -184,13 +199,50 @@ class ControlCoordinator(
      * [pending], and stops. [grantAll] is granted only by an explicit typed
      * "approve all" — never by anything in the user's command text.
      */
+    val executionLog = ExecutionLog()
+    @Volatile var cancelled: Boolean = false
+        private set
+    fun cancel() { cancelled = true; executionLog.record("cancel", "task cancelled by user") }
+
+    @Volatile var previousApp: String? = null
+        private set
+    @Volatile private var lastForeground: String? = null
+
+    /** Track foreground transitions so "return to previous app" is exact. */
+    fun noteForeground(pkg: String?) {
+        if (pkg == null || pkg == lastForeground) return
+        if (lastForeground != null) previousApp = lastForeground
+        lastForeground = pkg
+    }
+
+    @Volatile var taskMemory: TaskMemory? = null
+        private set
+
     private fun runTasks(tasks: List<PhoneTask>, grantAll: Boolean): List<String> {
         val messages = mutableListOf<String>()
+        val memory = TaskMemory(tasks.joinToString(" then ") { describe(it) }, tasks.map { describe(it) })
+        taskMemory = memory
+        cancelled = false
         for ((index, task) in tasks.withIndex()) {
+            if (cancelled) { messages += "Stopped. Remaining steps were not run."; return messages }
             val verdict = ActionPolicy.verdict(task)
             when {
                 verdict == ActionPolicy.PolicyVerdict.FORBIDDEN -> messages += refusedMessage(task)
-                verdict == ActionPolicy.PolicyVerdict.GRANTED -> messages += executedMessage(task)
+                verdict == ActionPolicy.PolicyVerdict.GRANTED -> {
+                    val message = executedMessage(task)
+                    messages += message
+                    // Multi-step: fresh observation happens inside each
+                    // verified execution; a failed step stops the sequence
+                    // instead of blindly continuing on a wrong screen.
+                    executionLog.record("action", describe(task))
+                    executionLog.record("verify", lastVerified?.outcome?.javaClass?.simpleName ?: "unknown")
+                    if (lastVerified?.outcome is TaskExecutor.Outcome.Failed) memory.markFailed(describe(task))
+                    else memory.markCompleted(describe(task))
+                    if (lastVerified?.outcome is TaskExecutor.Outcome.Failed && index < tasks.size - 1) {
+                        messages += "Stopped here because that step failed; remaining steps were not run."
+                        return messages
+                    }
+                }
                 else -> {
                     if (grantAll) {
                         messages += executedMessage(task)
@@ -201,6 +253,7 @@ class ControlCoordinator(
                         // "approve" only counts if this evidence still
                         // holds (see approvalStillValid).
                         pending = PendingRun(
+                            id = ++nextApprovalId,
                             task = task,
                             remaining = tasks.drop(index + 1),
                             boundForeground = session.currentForegroundApp(),
@@ -209,6 +262,7 @@ class ControlCoordinator(
                             expiresAtMs = clock() + approvalTtlMs,
                         )
                         messages += askMessage(task)
+                        (session as? OsmoAccessibilityService)?.playApprovalSound()
                         if (tasks.size > index + 1) {
                             messages += "I will do nothing further until you reply to this approval."
                         }
@@ -220,9 +274,18 @@ class ControlCoordinator(
         return messages
     }
 
+    /** Last verified execution evidence, for UI/agent inspection. */
+    @Volatile
+    var lastVerified: TaskExecutor.VerifiedOutcome? = null
+        private set
+
     private fun runTask(task: PhoneTask): TaskExecutor.Outcome? =
         try {
-            executor.execute(task)
+            // Every phone action goes through observe-act-verify; success
+            // is only ever the verified outcome, with evidence retained.
+            val verified = executor.executeVerified(task)
+            lastVerified = verified
+            verified.outcome
         } catch (t: Throwable) {
             null
         }
@@ -250,12 +313,36 @@ class ControlCoordinator(
         PhoneTask.Home -> "go home"
         PhoneTask.Back -> "go back"
         is PhoneTask.TypeText -> "type \"${task.text}\""
+        PhoneTask.ObserveScreen -> "look at the screen"
+        is PhoneTask.Swipe -> "swipe ${task.direction.name.lowercase()}"
+        is PhoneTask.LongPress -> "long-press \"${task.label}\""
+        PhoneTask.Recents -> "open recent apps"
+        PhoneTask.Notifications -> "open notifications"
+        PhoneTask.Submit -> "submit the focused field"
+        PhoneTask.ClearText -> "clear the focused field"
+        is PhoneTask.WaitFor -> "wait for \"${task.text}\""
+        is PhoneTask.TapIndex -> "tap element ${task.index}"
+        is PhoneTask.TapSequence -> "tap ${task.labels.joinToString(" ")}"
+        is PhoneTask.InspectScreen -> "inspect the screen"
+        is PhoneTask.TapCoordinates -> "tap (${task.x}, ${task.y})"
     }
 
-    private fun outcomeText(outcome: TaskExecutor.Outcome): String = when (outcome) {
-        is TaskExecutor.Outcome.Success -> outcome.detail
-        is TaskExecutor.Outcome.NoVisibleChange -> outcome.detail
-        is TaskExecutor.Outcome.Failed -> outcome.reason
+    private fun outcomeText(outcome: TaskExecutor.Outcome): String {
+        val base = when (outcome) {
+            is TaskExecutor.Outcome.Success -> outcome.detail
+            is TaskExecutor.Outcome.NoVisibleChange -> outcome.detail
+            is TaskExecutor.Outcome.Failed -> outcome.reason
+        }
+        val evidence = lastVerified?.let { verified ->
+            val beforeApp = verified.before?.packageName ?: "unknown"
+            val afterApp = verified.after?.packageName ?: "unknown"
+            val visible = verified.after?.elements
+                ?.mapNotNull { it.text?.takeIf { text -> text.isNotBlank() } }
+                ?.take(5)?.joinToString(", ")
+            " [verified: $beforeApp -> $afterApp" +
+                (if (visible.isNullOrBlank()) "]" else "; now visible: $visible]")
+        } ?: ""
+        return base + evidence
     }
 
     override fun close() {
@@ -263,6 +350,7 @@ class ControlCoordinator(
     }
 
     private data class PendingRun(
+        val id: Long,
         val task: PhoneTask,
         val remaining: List<PhoneTask>,
         /** Foreground package at pause time. */
@@ -278,4 +366,5 @@ class ControlCoordinator(
         private const val PLEASE_RESEND = "Please send it again."
     }
 }
+
 

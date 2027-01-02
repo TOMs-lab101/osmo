@@ -111,14 +111,10 @@ class CommandParserTest {
 
     @Test
     fun `compound failing chunk falls back to single greedy parse`() {
-        // "dinner" does not parse, so the compound split is NOT used. The
-        // fallback tries the whole text as one command, and the greedy
-        // "open " prefix swallows everything after it — honest behavior for
-        // a free-text-like input.
-        assertEquals(
-            listOf(PhoneTask.OpenApp("settings and dinner")),
-            CommandParser.parse("open settings and dinner"),
-        )
+        // "dinner" does not parse. Intended behavior: never silently drop
+        // the remainder or treat the sentence as an app name; return null
+        // so the LLM loop handles it.
+        assertNull(CommandParser.parse("open settings and dinner"))
     }
 
     @Test

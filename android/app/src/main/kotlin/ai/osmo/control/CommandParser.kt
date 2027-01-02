@@ -32,6 +32,116 @@ object CommandParser {
         // "open " prefix. Every chunk must parse on its own; when any chunk
         // fails, the whole text falls back to one single command — so free
         // text such as "type dinner and wine" is not mangled.
+        // General intent extraction: "<verb> <query> (in|on) <app>" and
+        // "open <app> and (search|look for|find) <query>" — query is only
+        // the object, never the whole sentence.
+        Regex("^(?:search|find|look for|play)\\s+(?:for\\s+)?(.+?)\\s+(?:in|on)\\s+(.+)$", RegexOption.IGNORE_CASE)
+            .matchEntire(text)?.let { m ->
+                val query = m.groupValues[1].trim().removeSuffix(" videos").trim()
+                val app = m.groupValues[2].trim()
+                if (query.isNotEmpty() && app.isNotEmpty()) {
+                    return if (app.equals("google", true)) listOf(PhoneTask.WebSearch(query))
+                    else listOf(PhoneTask.OpenApp(app), PhoneTask.FindAndTap("Search"),
+                        PhoneTask.TypeText(query), PhoneTask.Submit)
+                }
+            }
+        Regex("^open\\s+(.+?)\\s+and\\s+(search|look for|find)\\s+(?:for\\s+)?(.+)$", RegexOption.IGNORE_CASE)
+            .matchEntire(text)?.let { m ->
+                val app = m.groupValues[1].trim()
+                val verb = m.groupValues[2].trim()
+                val query = m.groupValues[3].trim()
+                if (app.isNotEmpty() && query.isNotEmpty()) {
+                    // "open settings and find wi-fi" taps the wi-fi row;
+                    // "open YouTube and search x" uses in-app search.
+                    if (verb.equals("find", true))
+                        return listOf(PhoneTask.OpenApp(app), PhoneTask.FindAndTap(query))
+                    if (app.equals("google", true)) return listOf(PhoneTask.WebSearch(query))
+                    if (app.equals("chrome", true) || app.equals("browser", true))
+                        return listOf(PhoneTask.OpenApp(app), PhoneTask.WebSearch(query))
+                    return listOf(PhoneTask.OpenApp(app), PhoneTask.FindAndTap("Search"),
+                        PhoneTask.TypeText(query), PhoneTask.Submit)
+                }
+            }
+
+        // "open YouTube search tom" / "open Google and search Apple":
+        // app + query are separate, never an app named "YouTube search tom".
+        Regex("^open\\s+(.+?)\\s+(?:and\\s+)?search\\s+(?:for\\s+)?(.+)$", RegexOption.IGNORE_CASE)
+            .matchEntire(text)?.let { match ->
+                val app = match.groupValues[1].trim()
+                val query = normalizeSearchQuery(match.groupValues[2].trim())
+                if (app.isNotEmpty() && query.isNotEmpty()) {
+                    return if (app.equals("google", true) || app.equals("chrome", true)) {
+                        listOf(PhoneTask.WebSearch(query))
+                    } else {
+                        // In-app search: open app, tap its Search control,
+                        // type query, submit — real UI interaction, never
+                        // a web-search URL substitute.
+                        listOf(
+                            PhoneTask.OpenApp(app),
+                            PhoneTask.FindAndTap("Search"),
+                            PhoneTask.TypeText(query),
+                            PhoneTask.Submit,
+                        )
+                    }
+                }
+            }
+        // "search YouTube for Tom"
+        Regex("^search\\s+(\\S+)\\s+for\\s+(.+)$", RegexOption.IGNORE_CASE)
+            .matchEntire(text)?.let { match ->
+                val where = match.groupValues[1].trim()
+                val query = match.groupValues[2].trim()
+                if (where.equals("google", true)) return listOf(PhoneTask.WebSearch(query))
+                return listOf(
+                    PhoneTask.OpenApp(where),
+                    PhoneTask.FindAndTap("Search"),
+                    PhoneTask.TypeText(query),
+                    PhoneTask.Submit,
+                )
+            }
+
+        // "open <app> <section> and <action>" / "open <app> <section>":
+        // section is a tab inside the app, not part of the app name.
+        Regex("^open\\s+(\\S+)\\s+(shorts|status|chats|calls|home|search|library|profile)\\b(.*)$", RegexOption.IGNORE_CASE)
+            .matchEntire(text)?.let { m ->
+                val app = m.groupValues[1].trim()
+                val section = m.groupValues[2].trim()
+                val rest = m.groupValues[3].trim().removePrefix("and").trim()
+                val tasks = mutableListOf<PhoneTask>(PhoneTask.OpenApp(app), PhoneTask.FindAndTap(section))
+                if (rest.startsWith("scroll", true)) tasks += PhoneTask.Scroll(ScrollDirection.DOWN)
+                return tasks
+            }
+
+        // "open <app> and draft/write message to <recipient> saying <text>" (no send)
+        Regex("^open\\s+(\\S+)\\s+and\\s+(?:draft|write)(?: a)? message to\\s+(.+?)\\s+(?:saying|that)\\s+(.+)$", RegexOption.IGNORE_CASE)
+            .matchEntire(text)?.let { m ->
+                return listOf(PhoneTask.OpenApp(m.groupValues[1]),
+                    PhoneTask.FindAndTap(m.groupValues[2].trim()),
+                    PhoneTask.TypeText(m.groupValues[3].trim()))
+            }
+        // "open <app> and (send|message) <recipient> <message> [message]"
+        Regex("^open\\s+(\\S+)\\s+and\\s+(?:send|message|text)\\s+(\\S+)\\s+(.+?)(?:\\s+message)?$", RegexOption.IGNORE_CASE)
+            .matchEntire(text)?.let { m ->
+                return listOf(
+                    PhoneTask.OpenApp(m.groupValues[1]),
+                    PhoneTask.FindAndTap(m.groupValues[2]),
+                    PhoneTask.TypeText(m.groupValues[3].trim()),
+                )
+            }
+        // "open <app> and <anything else>": app is first token only,
+        // remainder goes to LLM loop via null fallback handled by caller
+        // when it cannot parse; never treat whole sentence as app name.
+        Regex("^open\\s+(\\S+)\\s+and\\s+(.+)$", RegexOption.IGNORE_CASE)
+            .matchEntire(text)?.let { m ->
+                val restText = m.groupValues[2].trim()
+                if (Regex("^(take|capture|click)( a| the)? (photo|picture|pic)$", RegexOption.IGNORE_CASE).matches(restText))
+                    return listOf(PhoneTask.OpenApp(m.groupValues[1]), PhoneTask.FindAndTap("Shutter"))
+                val rest = parse(restText)
+                if (rest != null) return listOf(PhoneTask.OpenApp(m.groupValues[1])) + rest
+                // Never silently drop the remainder and report the whole
+                // task done: unparsed compound goes to the LLM loop.
+                return null
+            }
+
         val chunks = text.split(Regex("\\s+and\\s+", RegexOption.IGNORE_CASE))
             .map { it.trim() }
             .filter { it.isNotEmpty() }
@@ -59,6 +169,14 @@ object CommandParser {
             return if (url.isEmpty()) null else PhoneTask.OpenUrl(url)
         }
 
+        // Exact system commands first: "open notifications" is not an app.
+        when {
+            t == "recents" || t == "recent apps" || t == "show recents" -> return PhoneTask.Recents
+            t == "notifications" || t == "open notifications" -> return PhoneTask.Notifications
+            t == "submit" || t == "press enter" || t == "search" -> return PhoneTask.Submit
+            t == "clear text" || t == "clear the field" -> return PhoneTask.ClearText
+        }
+
         // "open <app>"
         if (t.startsWith("open ")) {
             val app = text.substring(5).trim()
@@ -75,6 +193,14 @@ object CommandParser {
         when {
             t.startsWith("scroll down") -> return PhoneTask.Scroll(ScrollDirection.DOWN)
             t.startsWith("scroll up") -> return PhoneTask.Scroll(ScrollDirection.UP)
+            t == "swipe left" -> return PhoneTask.Swipe(SwipeDirection.LEFT)
+            t == "swipe right" -> return PhoneTask.Swipe(SwipeDirection.RIGHT)
+            t == "recents" || t == "recent apps" || t == "show recents" -> return PhoneTask.Recents
+            t == "notifications" || t == "open notifications" -> return PhoneTask.Notifications
+            t == "submit" || t == "press enter" || t == "search" -> return PhoneTask.Submit
+            t == "clear text" || t == "clear the field" -> return PhoneTask.ClearText
+            t == "what is on my screen?" || t == "what is on my screen" ||
+                t == "look at the screen" -> return PhoneTask.ObserveScreen
         }
 
         // "find <label> and tap" — trailing "and tap" is grammar, not label.
@@ -86,6 +212,15 @@ object CommandParser {
                 remainder
             }
             return if (label.isNotEmpty()) PhoneTask.FindAndTap(label) else null
+        }
+
+        if (t.startsWith("long press ")) {
+            val label = text.substring(11).trim()
+            return if (label.isEmpty()) null else PhoneTask.LongPress(label)
+        }
+        if (t.startsWith("wait for ")) {
+            val label = text.substring(9).trim()
+            return if (label.isEmpty()) null else PhoneTask.WaitFor(label)
         }
 
         // "tap <label>"

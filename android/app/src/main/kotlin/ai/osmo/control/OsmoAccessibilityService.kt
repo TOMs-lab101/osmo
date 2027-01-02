@@ -36,8 +36,45 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
      * events need no bookkeeping — the tree is re-read fresh before every
      * action and after every action for verification.
      */
+    /** Last meaningful screen change (window/content), for cheap change detection. */
+    @Volatile
+    var lastScreenChangeAtMs: Long = 0L
+        private set
+
+    @Volatile
+    var lastChangedPackage: String? = null
+        private set
+
+    /** Monotonic counter; same-app content changes increment it too. */
+    @Volatile
+    var screenChangeCount: Long = 0L
+        private set
+
+    @Volatile
+    var lastChangedClass: String? = null
+        private set
+
     override fun onAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent?) {
-        // Intentionally empty: nothing is cached from events.
+        // Event-driven change signal only; no tree caching, no screenshots.
+        if (event == null) return
+        val type = event.eventType
+        if (type == android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            type == android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        ) {
+            lastScreenChangeAtMs = System.currentTimeMillis()
+            lastChangedPackage = event.packageName?.toString()
+            screenChangeCount++
+            lastChangedClass = event.className?.toString()
+        }
+    }
+
+    /** Audible cue when OSMO pauses for approval. */
+    fun playApprovalSound() {
+        try {
+            val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 80)
+            tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 250)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tone.release() }, 400)
+        } catch (t: Exception) { /* sound is best-effort */ }
     }
 
     override fun onInterrupt() {
@@ -62,6 +99,40 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
     override fun captureTree(): UiNode? {
         val root = rootInActiveWindow ?: return null
         return toUiNode(root)
+    }
+
+    /**
+     * Compact screen summary for observe-plan-act-verify. Password nodes are
+     * excluded entirely; callers must still run SensitiveScreenGuard before
+     * sending any of this to a model.
+     */
+    fun observeScreen(): ScreenSummary? {
+        val root = captureTree() ?: return null
+        val elements = mutableListOf<ScreenElement>()
+        fun walk(node: UiNode) {
+            if (!node.password && elements.size < 120) {
+                val hasLabel = !node.text.isNullOrBlank() || !node.contentDescription.isNullOrBlank()
+                if (hasLabel || node.clickable || node.editable) {
+                    elements += ScreenElement(
+                        text = node.text,
+                        contentDescription = node.contentDescription,
+                        className = node.className,
+                        clickable = node.clickable,
+                        editable = node.editable,
+                        scrollable = false,
+                        bounds = node.bounds.toString(),
+                    )
+                }
+            }
+            node.children.forEach(::walk)
+        }
+        walk(root)
+        return ScreenSummary(
+            packageName = root.packageName ?: currentForegroundApp(),
+            windowTitle = null,
+            elements = elements,
+            capturedAt = System.currentTimeMillis(),
+        )
     }
 
     /** Deep-copies a live [AccessibilityNodeInfo] subtree into a [UiNode] snapshot. */
@@ -120,6 +191,56 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
         }
     }
 
+    override fun swipeLeft(distancePx: Int): Boolean {
+        val metrics = resources.displayMetrics
+        val y = metrics.heightPixels / 2f
+        val startX = metrics.widthPixels * 0.8f
+        val endX = (startX - distancePx).coerceAtLeast(metrics.widthPixels * 0.15f)
+        return stroke { path -> path.moveTo(startX, y); path.lineTo(endX, y) }
+    }
+
+    override fun swipeRight(distancePx: Int): Boolean {
+        val metrics = resources.displayMetrics
+        val y = metrics.heightPixels / 2f
+        val startX = metrics.widthPixels * 0.2f
+        val endX = (startX + distancePx).coerceAtMost(metrics.widthPixels * 0.85f)
+        return stroke { path -> path.moveTo(startX, y); path.lineTo(endX, y) }
+    }
+
+    override fun longPress(x: Int, y: Int): Boolean {
+        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()); lineTo(x.toFloat(), y.toFloat() + 1f) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 600))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    override fun pressRecents(): Boolean = performGlobalAction(GLOBAL_ACTION_RECENTS)
+
+    override fun openNotifications(): Boolean = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+
+    override fun submitFocused(): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val target = findEditable(root) ?: return false
+        // API 30+ IME action; on older APIs fall back to Enter key event via
+        // ACTION_CLICK on the field's ime action is unavailable, so report
+        // honestly instead of faking submission.
+        return if (android.os.Build.VERSION.SDK_INT >= 30) {
+            target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        } else {
+            false
+        }
+    }
+
+    override fun clearFocusedText(): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val target = findEditable(root) ?: return false
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+        }
+        return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
     override fun goHome(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
 
     override fun goBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
@@ -143,7 +264,7 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
 
         val intent = when {
             normalized == "settings" || normalized == "system settings" ||
-                normalized == "modernized settings" || normalized.contains("settings") ->
+                normalized == "modernized settings" ->
                 Intent(Settings.ACTION_SETTINGS)
             else -> matchLauncherIntent(normalized)
                 ?: return false
@@ -198,20 +319,27 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
         val exact = launchables.firstOrNull {
             it.loadLabel(pm).toString().trim().lowercase() == normalized
         }
-        val inLabel = launchables.firstOrNull {
-            it.loadLabel(pm).toString().trim().lowercase().contains(normalized)
+        // Prefix match only, and only when unambiguous. Substring/package
+        // matching silently substituted different apps (Blueprint ->
+        // unrelated app); never substitute.
+        val prefix = launchables.filter {
+            it.loadLabel(pm).toString().trim().lowercase().startsWith(normalized)
         }
-        val inPackage = launchables.firstOrNull {
-            it.activityInfo.packageName.lowercase().contains(normalized)
-        }
-
-        val target = exact ?: inLabel ?: inPackage ?: return null
+        val target = exact ?: prefix.singleOrNull() ?: return null
         return pm.getLaunchIntentForPackage(target.activityInfo.packageName)
     }
 
     override fun typeText(text: String): Boolean {
         val root = rootInActiveWindow ?: return false
-        val target = findEditable(root) ?: return false
+        var target = findEditable(root)
+        if (target == null) {
+            // Tap the first editable field to focus it, then re-observe.
+            val editable = findFirstEditable(root) ?: return false
+            editable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            Thread.sleep(400)
+            val fresh = rootInActiveWindow ?: return false
+            target = findEditable(fresh) ?: findFirstEditable(fresh) ?: return false
+        }
         // Real typing appends; preserve whatever is already in the field.
         val existing = target.text?.toString() ?: ""
         val args = Bundle().apply {
@@ -239,6 +367,15 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
         return null
     }
 
+    private fun findFirstEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isEditable && node.isVisibleToUser) return node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            findFirstEditable(child)?.let { return it }
+        }
+        return null
+    }
+
     // ------------------------------------------------------------- helpers
 
     /** Dispatches a one-finger stroke using [pathFrom] to build the path. */
@@ -251,4 +388,5 @@ class OsmoAccessibilityService : AccessibilityService(), ScreenSession {
         return dispatchGesture(gesture, null, null)
     }
 }
+
 

@@ -63,6 +63,8 @@ sealed interface MessageContent {
     data class Text(val text: String) : MessageContent
     /** Provider-neutral structured data (e.g. a JSON response block). */
     data class Json(val value: JsonValue) : MessageContent
+    /** Base64 image (screenshot/photo) for vision-capable models. */
+    data class Image(val base64Data: String, val mimeType: String = "image/jpeg") : MessageContent
 }
 
 enum class MessageRole { SYSTEM, USER, ASSISTANT, TOOL }
@@ -145,6 +147,7 @@ data class ModelInfo(
     val contextTokens: Long? = null,
     val supportsTools: Boolean? = null,
     val supportsStreaming: Boolean? = null,
+    val supportsVision: Boolean? = null,
 ) {
     init {
         require(contextTokens == null || contextTokens > 0)
@@ -223,5 +226,6 @@ data class ProviderResponse(
     val usage: TokenUsage? = null,
     val finishReason: FinishReason = FinishReason.UNKNOWN,
 )
+
 
 
