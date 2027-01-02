@@ -17,6 +17,7 @@ import ai.osmo.provider.ProviderIdentity
 import ai.osmo.provider.ProviderRuntime
 import ai.osmo.provider.ProviderId
 import ai.osmo.provider.ToolDefinition
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -308,7 +309,7 @@ class SettingsViewModelTest {
 
     @Test
     fun `probe without credential is untried (Idle)`() = runTest {
-        val vm2 = viewModel(ProviderRuntime(credentials = InMemoryCredentialStore(), prefs = FakeSharedPreferences()))
+        val vm2 = viewModel(ProviderRuntime(credentials = InMemoryCredentialStore(), prefs = FakeSharedPreferences()), UnconfinedTestDispatcher(testScheduler))
         vm2.onProviderNameChange("Keyless")
         vm2.submitProvider()
         advanceUntilIdle()
