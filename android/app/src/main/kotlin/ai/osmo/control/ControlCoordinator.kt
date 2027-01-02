@@ -42,6 +42,17 @@ class ControlCoordinator(
     )
 
     private var pending: PendingRun? = null
+    private var nextApprovalId = 0L
+
+    /** Real pending approval for UI cards. id is single-use: a decision
+     *  carrying a stale id must never consume a newer request. */
+    data class PendingApproval(val id: Long, val description: String,
+        val remainingSteps: Int, val expiresInMs: Long)
+    @Synchronized
+    fun pendingApprovalInfo(): PendingApproval? = pending?.let {
+        PendingApproval(it.id, describe(it.task), it.remaining.size,
+            (it.expiresAtMs - clock()).coerceAtLeast(0L))
+    }
 
     /** Description of the step waiting for approval, for the Approvals UI. */
     @Synchronized
@@ -242,6 +253,7 @@ class ControlCoordinator(
                         // "approve" only counts if this evidence still
                         // holds (see approvalStillValid).
                         pending = PendingRun(
+                            id = ++nextApprovalId,
                             task = task,
                             remaining = tasks.drop(index + 1),
                             boundForeground = session.currentForegroundApp(),
@@ -338,6 +350,7 @@ class ControlCoordinator(
     }
 
     private data class PendingRun(
+        val id: Long,
         val task: PhoneTask,
         val remaining: List<PhoneTask>,
         /** Foreground package at pause time. */
