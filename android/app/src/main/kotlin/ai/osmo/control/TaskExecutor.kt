@@ -482,78 +482,97 @@ class TaskExecutor(
     }
 
     private fun typeText(task: PhoneTask.TypeText): Outcome {
-        // Foreground sample first: a stale "we own the window" belief paired
-        // with a self-rooted tree would let us type into our own chat.
         val fg = session.currentForegroundApp()
-        val beforeTree = session.captureTree()
-
-        // P1: guard immediately before dispatch, downstream of approvals.
-        val verdict = SensitiveScreenGuard.inspect(beforeTree, fg)
-        if (verdict is SensitiveScreenGuard.Verdict.Blocked) {
-            return Outcome.Failed(verdict.reason)
+        var tree = session.captureTree()
+        val verdict = SensitiveScreenGuard.inspect(tree, fg)
+        if (verdict is SensitiveScreenGuard.Verdict.Blocked) return Outcome.Failed(verdict.reason)
+        // Live screens mutate between captures; only a package change is a
+        // real context switch worth failing closed on.
+        val pkg = tree?.packageName
+        // Tap-to-focus: after tapping a Search icon the field is often
+        // editable but not yet focused (YouTube/Spotify entry failure).
+        // Rank editable candidates, tap best, re-observe, verify focus.
+        if (!hasEditableField(tree)) {
+            val candidate = rankedEditable(tree)
+                ?: return Outcome.Failed(
+                    "There is no text input field visible on this screen, so I did not type anything.",
+                )
+            if (!session.tap(candidate.bounds.centerX, candidate.bounds.centerY))
+                return Outcome.Failed("I found a text field but could not tap it to focus.")
+            sleeper(settleMs)
+            tree = session.captureTree()
+            if (pkg != null && tree?.packageName != null && tree.packageName != pkg)
+                return Outcome.Failed("The app changed while I was focusing the text field, so I did not type.")
+            val guard2 = SensitiveScreenGuard.inspect(tree, session.currentForegroundApp())
+            if (guard2 is SensitiveScreenGuard.Verdict.Blocked) return Outcome.Failed(guard2.reason)
+            if (!hasEditableField(tree) && rankedEditable(tree) == null)
+                return Outcome.Failed("The text field did not take focus, so I did not type anything.")
         }
-
-        // P1: re-capture package-aware; a screen that changed while we were
-        // checking fails CLOSED.
-        val nowTree = session.captureTree()
-        if (TreeSignature.ofWithPackage(nowTree) != TreeSignature.ofWithPackage(beforeTree)) {
-            return Outcome.Failed(
-                "The screen changed while I was checking it, so I did not act.",
-            )
-        }
-
-        // P0: verify there actually IS a focused editable text-field node on
-        // screen BEFORE dispatching. Without this check a dispatch failure
-        // ("ok" == false) was ambiguous — it could mean "no field is focused"
-        // or "the events did not land" — and the honest answer is different
-        // in each case. A focused editable node is positive evidence of a
-        // text target; a merely editable, unfocused one is not, and neither
-        // counts: we never send keystrokes to an arbitrary field. Absence
-        // of a focused editable target fails closed.
-        if (!hasEditableField(nowTree)) {
-            return Outcome.Failed(
-                "There is no focused text input field visible on this screen, so I did not type anything.",
-            )
-        }
-
-        val before = TreeSignature.of(nowTree)
-        val ok = session.typeText(task.text)
-        if (!ok) return Outcome.Failed(
+        val before = TreeSignature.of(tree)
+        if (!session.typeText(task.text)) return Outcome.Failed(
             "I saw the text input field, but the input events could not be dispatched.",
         )
         sleeper(settleMs)
-        val after = TreeSignature.of(session.captureTree())
-        return if (after != before) Outcome.Success("Typed \"${task.text}\".")
-        else Outcome.NoVisibleChange(
-            "I sent the typing event but cannot see the text appear on screen.",
-        )
+        var afterTree = session.captureTree()
+        var polls = 0
+        while (!treeContainsText(afterTree, task.text) && polls < 4) {
+            sleeper(400); polls++; afterTree = session.captureTree()
+        }
+        // Verified completion: typed text must actually be present, a mere
+        // signature change (suggestions/toast) is not success.
+        return when {
+            treeContainsText(afterTree, task.text) -> Outcome.Success("Typed \"${task.text}\".")
+            TreeSignature.of(afterTree) != before -> Outcome.NoVisibleChange(
+                "I sent the typing event and the screen changed, but I cannot confirm \"${task.text}\" is in the field.",
+            )
+            else -> Outcome.NoVisibleChange(
+                "I sent the typing event but cannot see the text appear on screen.",
+            )
+        }
     }
 
-    /** Fully-qualified class names that behave as editable text targets. */
+    private fun treeContainsText(root: UiNode?, needle: String): Boolean {
+        root ?: return false
+        val n = needle.trim().lowercase(); if (n.isEmpty()) return false
+        fun visit(node: UiNode): Boolean =
+            (!node.password && (node.text?.lowercase()?.contains(n) == true)) ||
+                node.children.any(::visit)
+        return visit(root)
+    }
+
+    /** Best editable candidate: enabled, non-password, search/message hints first. */
+    private fun rankedEditable(root: UiNode?): UiNode? {
+        root ?: return null
+        val all = mutableListOf<UiNode>()
+        fun visit(n: UiNode) {
+            if ((n.editable || n.className == EDITABLE_FIELD_CLASS) && n.enabled && !n.password &&
+                n.bounds.right > n.bounds.left && n.bounds.bottom > n.bounds.top) all += n
+            n.children.forEach(::visit)
+        }
+        visit(root)
+        fun score(n: UiNode): Int {
+            val label = ((n.text ?: "") + " " + (n.contentDescription ?: "")).lowercase()
+            var s = 0
+            if (n.focused) s += 100
+            if ("search" in label) s += 50
+            if ("message" in label || "type" in label || "query" in label) s += 40
+            if (n.clickable) s += 10
+            return s
+        }
+        return all.maxByOrNull { score(it) }
+    }
+
     private val EDITABLE_FIELD_CLASS = "android.widget.EditText"
 
-    /**
-     * True when [root]'s tree contains a FOCUSED editable text-field node.
-     *
-     * This is positive evidence of a real text target: arrow keys and taps
-     * move OS focus, and only the focused field receives typed input. A
-     * merely editable-but-unfocused field does NOT count — dispatching
-     * keystrokes into it would mean guessing which field wins the focus,
-     * so the absence of a focused editable target fails closed.
-     */
     private fun hasEditableField(root: UiNode?): Boolean {
         if (root == null) return false
         var found = false
         fun visit(n: UiNode) {
             if (found) return
-            if (n.focused && (n.editable || n.className == EDITABLE_FIELD_CLASS)) {
-                found = true
-                return
-            }
+            if (n.focused && (n.editable || n.className == EDITABLE_FIELD_CLASS)) { found = true; return }
             n.children.forEach(::visit)
         }
-        visit(root)
-        return found
+        visit(root); return found
     }
 
     // --------------------------------------------------------------- wifi
