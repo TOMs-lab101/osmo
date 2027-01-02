@@ -16,6 +16,9 @@ class ConversationEngine(
 
     private var nextId = 0L
 
+    /** Message ids are a global PK; switching threads must not reuse ids. */
+    fun ensureNextIdAtLeast(min: Long) { if (nextId < min) nextId = min }
+
     /** Restores persisted history at startup; ids continue after the max. */
     fun restore(history: List<Message>) {
         _messages.clear()
