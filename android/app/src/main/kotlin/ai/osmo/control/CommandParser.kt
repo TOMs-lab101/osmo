@@ -45,11 +45,19 @@ object CommandParser {
                         PhoneTask.TypeText(query), PhoneTask.Submit)
                 }
             }
-        Regex("^open\\s+(.+?)\\s+and\\s+(?:search|look for|find)\\s+(?:for\\s+)?(.+)$", RegexOption.IGNORE_CASE)
+        Regex("^open\\s+(.+?)\\s+and\\s+(search|look for|find)\\s+(?:for\\s+)?(.+)$", RegexOption.IGNORE_CASE)
             .matchEntire(text)?.let { m ->
                 val app = m.groupValues[1].trim()
-                val query = m.groupValues[2].trim()
+                val verb = m.groupValues[2].trim()
+                val query = m.groupValues[3].trim()
                 if (app.isNotEmpty() && query.isNotEmpty()) {
+                    // "open settings and find wi-fi" taps the wi-fi row;
+                    // "open YouTube and search x" uses in-app search.
+                    if (verb.equals("find", true))
+                        return listOf(PhoneTask.OpenApp(app), PhoneTask.FindAndTap(query))
+                    if (app.equals("google", true)) return listOf(PhoneTask.WebSearch(query))
+                    if (app.equals("chrome", true) || app.equals("browser", true))
+                        return listOf(PhoneTask.OpenApp(app), PhoneTask.WebSearch(query))
                     return listOf(PhoneTask.OpenApp(app), PhoneTask.FindAndTap("Search"),
                         PhoneTask.TypeText(query), PhoneTask.Submit)
                 }
