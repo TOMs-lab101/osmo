@@ -37,12 +37,12 @@ class ControlCoordinatorTest {
             fgAttempts = 2,
         )
 
-    /** A settings-like third-party screen with a tappable "Display" row. */
+    /** A screen with a consequential "Send" row (approval-gated label). */
     private fun displaySession(
         build: FakeScreenSession.() -> Unit = { },
     ): FakeScreenSession = FakeScreenSession().apply {
         foreground = "com.android.settings"
-        treeSupplier = { node(children = listOf(row("Display"))) }
+        treeSupplier = { node(children = listOf(row("Send"))) }
         build()
     }
 
@@ -53,7 +53,7 @@ class ControlCoordinatorTest {
         var now = 0L
         val session = displaySession()
         val coordinator = coordinator(session) { now }
-        coordinator.handleUserText("tap display")
+        coordinator.handleUserText("tap send")
 
         val turn = coordinator.handleUserText("approve")
         assertTrue(turn.isPhoneCommand)
@@ -69,12 +69,12 @@ class ControlCoordinatorTest {
         val session = displaySession()
         val coordinator = coordinator(session) { now }
 
-        val turn = coordinator.handleUserText("tap display")
+        val turn = coordinator.handleUserText("tap send")
         assertTrue(turn.isPhoneCommand)
         // The pause message is the full, explicit approval script. There is
         // no silent grant: the step waits.
         assertEquals(
-            "To do \"find and tap \"display\"\" I need your approval. " +
+            "To do \"find and tap \"send\"\" I need your approval. " +
                 "Reply \"approve\" for this step, \"approve all\" " +
                 "to allow the rest of this run, or \"deny\".",
             turn.agentMessages.single(),
@@ -87,7 +87,7 @@ class ControlCoordinatorTest {
         var now = 0L
         val session = displaySession()
         val coordinator = coordinator(session) { now }
-        coordinator.handleUserText("tap display")
+        coordinator.handleUserText("tap send")
 
         // Default TTL is 120s; one millisecond past it expires the approval.
         now = ControlCoordinator.DEFAULT_APPROVAL_TTL_MS + 1
@@ -103,7 +103,7 @@ class ControlCoordinatorTest {
         var now = 0L
         val session = displaySession()
         val coordinator = coordinator(session) { now }
-        coordinator.handleUserText("tap display")
+        coordinator.handleUserText("tap send")
 
         // clock() == expiresAtMs refuses (>=), so fishing the system clock
         // to land exactly on the expiry instant cannot keep an approval alive.
@@ -119,7 +119,7 @@ class ControlCoordinatorTest {
         var now = 0L
         val session = displaySession()
         val coordinator = coordinator(session) { now }
-        coordinator.handleUserText("tap display")
+        coordinator.handleUserText("tap send")
 
         now = ControlCoordinator.DEFAULT_APPROVAL_TTL_MS - 1
         val turn = coordinator.handleUserText("approve")
@@ -133,7 +133,7 @@ class ControlCoordinatorTest {
         var now = 0L
         val session = displaySession()
         val coordinator = coordinator(session) { now }
-        coordinator.handleUserText("tap display")
+        coordinator.handleUserText("tap send")
 
         // Something else came up while the user read the approval request.
         session.foreground = "com.other.app"
@@ -151,7 +151,7 @@ class ControlCoordinatorTest {
         var now = 0L
         val session = displaySession()
         val coordinator = coordinator(session) { now }
-        coordinator.handleUserText("tap display")
+        coordinator.handleUserText("tap send")
 
         // A different screen in the SAME app is equally invalid: the step was
         // approved for what was visible when it was asked for.
@@ -171,17 +171,17 @@ class ControlCoordinatorTest {
         val session = FakeScreenSession().apply {
             foreground = "com.android.settings"
             treeSupplier = {
-                node(packageName = "com.android.settings", children = listOf(row("Display")))
+                node(packageName = "com.android.settings", children = listOf(row("Send")))
             }
         }
         val coordinator = coordinator(session) { now }
-        coordinator.handleUserText("tap display")
+        coordinator.handleUserText("tap send")
 
         // Same visible content, but the tree now reports a different root
         // package — as if the rows had been re-parented out of another
         // window. The package-aware fingerprint refuses it.
         session.treeSupplier = {
-            node(packageName = "app.forged", children = listOf(row("Display")))
+            node(packageName = "app.forged", children = listOf(row("Send")))
         }
         val turn = coordinator.handleUserText("approve")
         assertTrue(turn.isPhoneCommand)
@@ -205,7 +205,7 @@ class ControlCoordinatorTest {
             }
         }
         val coordinator = coordinator(session) { now }
-        coordinator.handleUserText("tap display")
+        coordinator.handleUserText("tap send")
 
         // The chat re-rendered with different content while the user was
         // typing the reply. Our own window is still on top, so this is an
@@ -234,7 +234,7 @@ class ControlCoordinatorTest {
             }
         }
         val coordinator = coordinator(session) { now }
-        coordinator.handleUserText("tap display")
+        coordinator.handleUserText("tap send")
 
         // A re-render cannot move another app to the foreground: if some
         // other package is genuinely on top now, the approval is refused
@@ -257,7 +257,7 @@ class ControlCoordinatorTest {
         var now = 0L
         val session = displaySession()
         val coordinator = coordinator(session) { now }
-        coordinator.handleUserText("tap display")
+        coordinator.handleUserText("tap send")
 
         // First approve consumes the pending run...
         val first = coordinator.handleUserText("approve")
@@ -275,7 +275,7 @@ class ControlCoordinatorTest {
         var now = 0L
         val session = displaySession()
         val coordinator = coordinator(session) { now }
-        coordinator.handleUserText("tap display")
+        coordinator.handleUserText("tap send")
 
         // An unrelated/clarifying message must NOT drop the pending step. The
         // step stays pending and the user is re-asked for a decision.
@@ -296,19 +296,19 @@ class ControlCoordinatorTest {
         val session = FakeScreenSession().apply {
             foreground = "com.android.settings"
             treeSupplier = {
-                node(children = listOf(row("Display"), row("Bluetooth", top = 400)))
+                node(children = listOf(row("Send"), row("Share", top = 400)))
             }
         }
         val coordinator = coordinator(session) { now }
 
-        val seed = coordinator.handleUserText("tap display and tap bluetooth")
+        val seed = coordinator.handleUserText("tap send and tap share")
         assertTrue(seed.isPhoneCommand)
         // The pause asks for the FIRST step and is explicit that nothing
         // further will happen until it is approved.
         assertEquals(2, seed.agentMessages.size)
         assertTrue(
             seed.agentMessages[0].startsWith(
-                "To do \"find and tap \"display\"\" I need your approval.",
+                "To do \"find and tap \"send\"\" I need your approval.",
             ),
         )
         assertTrue(
@@ -325,13 +325,13 @@ class ControlCoordinatorTest {
         assertTrue(first.agentMessages[0].contains("cannot see any visible change"))
         assertTrue(
             first.agentMessages[1].startsWith(
-                "To do \"find and tap \"bluetooth\"\" I need your approval.",
+                "To do \"find and tap \"share\"\" I need your approval.",
             ),
         )
         // Nothing is queued behind the bluetooth ask, so no "nothing
         // further" line this time.
         assertFalse(first.agentMessages[1].contains("I will do nothing further"))
-        // Only the display tap happened before the re-ask paused.
+        // Only the send tap happened before the re-ask paused.
         assertEquals(listOf(540 to 230), session.taps)
 
         // "approve all" unblocks the remaining step of this run.
@@ -347,13 +347,13 @@ class ControlCoordinatorTest {
         var now = 0L
         val session = displaySession()
         val coordinator = coordinator(session) { now }
-        coordinator.handleUserText("tap display")
+        coordinator.handleUserText("tap send")
 
         val turn = coordinator.handleUserText("deny")
         assertTrue(turn.isPhoneCommand)
         val message = turn.agentMessages.single()
         assertTrue(message.contains("Okay, I cancelled"))
-        assertTrue(message.contains("\"find and tap \"display\"\""))
+        assertTrue(message.contains("\"find and tap \"send\"\""))
         assertTrue(session.taps.isEmpty())
 
         // The run is gone, so a later "approve" is just chat.
@@ -367,7 +367,7 @@ class ControlCoordinatorTest {
         var now = 0L
         val session = displaySession()
         val coordinator = coordinator(session) { now }
-        coordinator.handleUserText("tap display")
+        coordinator.handleUserText("tap send")
 
         coordinator.close()
 
@@ -385,7 +385,7 @@ class ControlCoordinatorTest {
         var now = 0L
         val session = displaySession()
         val coordinator = coordinator(session) { now }
-        coordinator.handleUserText("tap display")
+        coordinator.handleUserText("tap send")
 
         // One millisecond past the TTL the approval expires.
         now = ControlCoordinator.DEFAULT_APPROVAL_TTL_MS + 1
