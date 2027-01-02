@@ -32,7 +32,10 @@ import org.json.JSONObject
 import android.view.View
 import android.view.WindowManager
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import android.graphics.Color
+import android.widget.FrameLayout
 
 /**
  * Original mockup UI (assets/osmo-ui/index.html) in WebView, real backend
@@ -87,21 +90,36 @@ class WebOsmoActivity : ComponentActivity() {
         webView.isFocusable = true
         webView.isFocusableInTouchMode = true
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        // Nav insets: gesture bar (small) and 3-button bar (Redmi, taller)
-        // both reported as navigationBars inset; pad WebView + CSS var so
-        // composer/tab bar sit above system buttons. IME handled by adjustResize.
-        ViewCompat.setOnApplyWindowInsetsListener(webView) { v, insets ->
-            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
-            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            val bottom = if (ime.bottom > 0) 0 else nav.bottom
-            v.setPadding(0, 0, 0, bottom)
-            val density = resources.displayMetrics.density
-            val cssPx = (bottom / density).toInt()
-            webView.evaluateJavascript(
-                "document.documentElement.style.setProperty('--osmo-nav-bottom','0px')", null)
-            insets
+        // targetSdk 36 enforces edge-to-edge: adjustResize alone no longer
+        // shrinks the window, and padding a WebView does not shrink its
+        // viewport. So: decorFits=false + pad a ROOT layout. The WebView
+        // box then sits strictly between status bar and nav bar (gesture
+        // or 3-button), and above the keyboard when IME is open.
+        // bottom = max(nav, ime): IME inset already spans the nav area,
+        // so max() avoids double padding. CSS safe-area vars stay 0.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(webView, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT))
         }
-        setContentView(webView)
+        var kbOpen = false
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val bottom = maxOf(bars.bottom, ime.bottom)
+            v.setPadding(bars.left, bars.top, bars.right, bottom)
+            val open = ime.bottom > bars.bottom
+            if (open != kbOpen) {
+                kbOpen = open
+                webView.evaluateJavascript(
+                    "window.__osmoKeyboard && window.__osmoKeyboard($open)", null)
+            }
+            WindowInsetsCompat.CONSUMED
+        }
+        setContentView(root)
+        ViewCompat.requestApplyInsets(root)
         webView.requestFocus()
     }
 
