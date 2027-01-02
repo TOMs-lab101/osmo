@@ -106,9 +106,9 @@ interface TaskRunDao {
     suspend fun finish(id: Long, status: String, detail: String?, finishedAt: Long?)
 
     @Query("SELECT * FROM task_runs ORDER BY startedAt DESC, id DESC LIMIT :limit")
-    @Query("SELECT * FROM task_runs ORDER BY startedAt DESC LIMIT :limit")
     suspend fun recent(limit: Int = 50): List<TaskRunEntity>
 
+    @Query("SELECT * FROM task_runs ORDER BY startedAt DESC, id DESC LIMIT :limit")
     fun observeRecent(limit: Int = 100): Flow<List<TaskRunEntity>>
 }
 
