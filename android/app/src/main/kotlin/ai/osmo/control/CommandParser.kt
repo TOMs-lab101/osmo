@@ -169,6 +169,14 @@ object CommandParser {
             return if (url.isEmpty()) null else PhoneTask.OpenUrl(url)
         }
 
+        // Exact system commands first: "open notifications" is not an app.
+        when {
+            t == "recents" || t == "recent apps" || t == "show recents" -> return PhoneTask.Recents
+            t == "notifications" || t == "open notifications" -> return PhoneTask.Notifications
+            t == "submit" || t == "press enter" || t == "search" -> return PhoneTask.Submit
+            t == "clear text" || t == "clear the field" -> return PhoneTask.ClearText
+        }
+
         // "open <app>"
         if (t.startsWith("open ")) {
             val app = text.substring(5).trim()
