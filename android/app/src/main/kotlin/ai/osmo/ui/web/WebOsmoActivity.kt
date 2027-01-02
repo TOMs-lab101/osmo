@@ -62,6 +62,13 @@ class WebOsmoActivity : ComponentActivity() {
     private var voice: ai.osmo.ui.VoiceInput? = null
     @Volatile private var goalsJson: String = "[]"
     @Volatile private var recentsJson: String = "[]"
+    @Volatile private var settingsJson: String = "{}"
+    @Volatile private var memoriesJson: String = "[]"
+    @Volatile private var convMetaJson: String = "{}"
+    @Volatile private var conversationsJson: String = "[]"
+    @Volatile private var tasksJson: String = "[]"
+    @Volatile private var appsJson: String = "[]"
+    @Volatile private var lastRefreshMs: Long = 0
     private val db get() = ai.osmo.data.OsmoDatabase.get(this)
     private val pollRunnable = object : Runnable {
         override fun run() { if (polling) { pushState(); webView.postDelayed(this, 150) } }
@@ -80,12 +87,11 @@ class WebOsmoActivity : ComponentActivity() {
         tts = TextToSpeech(this) { }
         lifecycleScope.launch(Dispatchers.IO) {
             goalsJson = db.preferences().get("goals_json") ?: "[]"
-            val msgs = db.conversations().messages("main")
-            val rec = JSONArray()
-            msgs.filter { it.role == "USER" }.takeLast(20).reversed().forEach {
-                rec.put(JSONObject().put("id", it.id).put("t", it.text.take(80)).put("at", it.at))
-            }
-            recentsJson = rec.toString()
+            settingsJson = db.preferences().get("settings_json") ?: "{}"
+            memoriesJson = db.preferences().get("memories_json") ?: "[]"
+            convMetaJson = db.preferences().get("conv_meta_json") ?: "{}"
+            applyMemories()
+            refreshLists()
             withContext(Dispatchers.Main) { lastPushedState = null; pushState() }
         }
 
@@ -127,7 +133,7 @@ class WebOsmoActivity : ComponentActivity() {
                 override fun onPageFinished(view: WebView, url: String) {
                     // Real approval card logic (small asset; index.html is
                     // the preserved mockup and stays untouched).
-                    for (asset in listOf("osmo-ui/approval.js", "osmo-ui/ai.js", "osmo-ui/real.js")) {
+                    for (asset in listOf("osmo-ui/approval.js", "osmo-ui/ai.js", "osmo-ui/real.js", "osmo-ui/mock.js")) {
                         runCatching {
                             val js = assets.open(asset).bufferedReader().readText()
                             view.evaluateJavascript(js, null)
@@ -205,6 +211,89 @@ class WebOsmoActivity : ComponentActivity() {
         "xai-grok" to Triple("xAI", "https://api.x.ai/v1", "OPENAI_COMPATIBLE"),
     )
 
+    private fun applyMemories() {
+        val arr = runCatching { JSONArray(memoriesJson) }.getOrDefault(JSONArray())
+        val enabled = mutableListOf<String>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optBoolean("on", true)) o.optString("t").takeIf { it.isNotBlank() }?.let { enabled += it }
+        }
+        val useMemory = runCatching { JSONObject(settingsJson).optBoolean("mem_use", true) }.getOrDefault(true)
+        conversation.setUserMemories(if (useMemory) enabled else emptyList())
+    }
+
+    private fun permissionsJson(): JSONObject {
+        val checker = ai.osmo.control.PermissionChecker.check(this)
+        fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+        val notifAccess = runCatching {
+            val enabled = android.provider.Settings.Secure.getString(
+                contentResolver, "enabled_notification_listeners") ?: ""
+            enabled.contains(packageName)
+        }.getOrDefault(false)
+        return JSONObject()
+            .put("accessibilityEnabled", checker.accessibility)
+            .put("accessibilityConnected", ai.osmo.control.OsmoAccessibilityService.instance != null)
+            .put("overlay", checker.overlay)
+            .put("notifications", checker.notifications)
+            .put("mic", granted(Manifest.permission.RECORD_AUDIO))
+            .put("camera", granted(Manifest.permission.CAMERA))
+            .put("location", granted(Manifest.permission.ACCESS_FINE_LOCATION) ||
+                granted(Manifest.permission.ACCESS_COARSE_LOCATION))
+            .put("notifAccess", notifAccess)
+            .put("screenShare", ai.osmo.control.ScreenCaptureService.instance != null)
+            .put("permissions", permissionsJson())
+            .put("apps", runCatching { JSONArray(appsJson) }.getOrDefault(JSONArray()))
+            .put("tasks", runCatching { JSONArray(tasksJson) }.getOrDefault(JSONArray()))
+            .put("conversations", runCatching { JSONArray(conversationsJson) }.getOrDefault(JSONArray()))
+            .put("activeConversation", conversation.activeHistoryId)
+            .put("convMeta", runCatching { JSONObject(convMetaJson) }.getOrDefault(JSONObject()))
+            .put("settings", runCatching { JSONObject(settingsJson) }.getOrDefault(JSONObject()))
+            .put("memories", runCatching { JSONArray(memoriesJson) }.getOrDefault(JSONArray()))
+    }
+
+    /** Refresh conversations/tasks/apps from real storage (throttled). */
+    private fun refreshLists() {
+        val repo = ai.osmo.data.HistoryRepository(db)
+        val fmt = java.text.SimpleDateFormat("dd MMM, HH:mm", java.util.Locale.US)
+        val convs = JSONArray()
+        val all = runCatching { kotlinx.coroutines.runBlocking { repo.conversations() } }
+            .getOrDefault(emptyList())
+        for (c in all) {
+            val msgs = runCatching { kotlinx.coroutines.runBlocking { db.conversations().messages(c.id) } }.getOrNull()
+            val firstUser = msgs?.firstOrNull { it.role == "USER" }?.text?.take(80)
+            convs.put(JSONObject().put("id", c.id)
+                .put("t", firstUser ?: "Conversation")
+                .put("when", fmt.format(java.util.Date(c.updatedAt)))
+                .put("n", msgs?.size ?: 0))
+        }
+        conversationsJson = convs.toString()
+        val rec = JSONArray()
+        for (i in 0 until minOf(convs.length(), 20)) {
+            val c = convs.getJSONObject(i)
+            rec.put(JSONObject().put("id", c.getString("id")).put("t", c.getString("t")))
+        }
+        recentsJson = rec.toString()
+        val tasks = JSONArray()
+        val runs = runCatching {
+            kotlinx.coroutines.runBlocking { db.taskRuns().recent(50) }
+        }.getOrDefault(emptyList())
+        for (t in runs) tasks.put(JSONObject().put("id", t.id)
+            .put("title", t.requestText.take(100)).put("status", t.status)
+            .put("detail", t.detail ?: "").put("when", fmt.format(java.util.Date(t.startedAt))))
+        tasksJson = tasks.toString()
+        if (appsJson == "[]") {
+            val apps = JSONArray()
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val resolved = runCatching {
+                packageManager.queryIntentActivities(intent, 0)
+            }.getOrDefault(emptyList())
+            resolved.map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
+                .distinctBy { it.second }.sortedBy { it.first.lowercase() }
+                .forEach { (label, pkg) -> apps.put(JSONObject().put("name", label).put("pkg", pkg)) }
+            appsJson = apps.toString()
+        }
+    }
+
     private fun providersJson(): JSONArray {
         val st = settings.uiState.value
         val arr = JSONArray()
@@ -260,6 +349,14 @@ class WebOsmoActivity : ComponentActivity() {
             .put("goals", runCatching { JSONArray(goalsJson) }.getOrDefault(JSONArray()))
             .put("recents", runCatching { JSONArray(recentsJson) }.getOrDefault(JSONArray()))
             .put("screenShare", ai.osmo.control.ScreenCaptureService.instance != null)
+            .put("permissions", permissionsJson())
+            .put("apps", runCatching { JSONArray(appsJson) }.getOrDefault(JSONArray()))
+            .put("tasks", runCatching { JSONArray(tasksJson) }.getOrDefault(JSONArray()))
+            .put("conversations", runCatching { JSONArray(conversationsJson) }.getOrDefault(JSONArray()))
+            .put("activeConversation", conversation.activeHistoryId)
+            .put("convMeta", runCatching { JSONObject(convMetaJson) }.getOrDefault(JSONObject()))
+            .put("settings", runCatching { JSONObject(settingsJson) }.getOrDefault(JSONObject()))
+            .put("memories", runCatching { JSONArray(memoriesJson) }.getOrDefault(JSONArray()))
             .put("account", JSONObject.NULL)
             .put("approval", conversation.pendingApprovalInfo()?.let { a ->
                 JSONObject().put("id", a.id).put("title", a.description)
@@ -270,6 +367,14 @@ class WebOsmoActivity : ComponentActivity() {
 
     private fun pushState() {
         if (!::webView.isInitialized) return
+        val now = System.currentTimeMillis()
+        if (now - lastRefreshMs > 3000) {
+            lastRefreshMs = now
+            lifecycleScope.launch(Dispatchers.IO) {
+                refreshLists()
+                withContext(Dispatchers.Main) { pushState() }
+            }
+        }
         val state = stateJson()
         if (state == lastPushedState) return
         lastPushedState = state
@@ -486,6 +591,82 @@ class WebOsmoActivity : ComponentActivity() {
             runOnUiThread {
                 val ev = JSONObject().put("type", "voice").put("mode", mode).put("kind", kind).put("text", text)
                 webView.evaluateJavascript("window.__osmoEvent && window.__osmoEvent(" + JSONObject.quote(ev.toString()) + ")", null)
+            }
+        }
+        private fun savePref(key: String, value: String): String {
+            lifecycleScope.launch(Dispatchers.IO) {
+                db.preferences().put(ai.osmo.data.PreferenceEntity(key, value))
+            }
+            lastPushedState = null; pushState(); return "ok:saved"
+        }
+        @JavascriptInterface fun saveSettingsJson(json: String): String = uiSync {
+            runCatching { JSONObject(json) }.getOrNull() ?: return@uiSync "error:Invalid settings"
+            settingsJson = json; applyMemories(); savePref("settings_json", json)
+        }
+        @JavascriptInterface fun saveMemoriesJson(json: String): String = uiSync {
+            runCatching { JSONArray(json) }.getOrNull() ?: return@uiSync "error:Invalid memories"
+            memoriesJson = json; applyMemories(); savePref("memories_json", json)
+        }
+        @JavascriptInterface fun saveConvMetaJson(json: String): String = uiSync {
+            runCatching { JSONObject(json) }.getOrNull() ?: return@uiSync "error:Invalid meta"
+            convMetaJson = json; savePref("conv_meta_json", json)
+        }
+        @JavascriptInterface fun newConversation() {
+            runOnUiThread { conversation.newConversation(); lastPushedState = null; pushState() }
+        }
+        @JavascriptInterface fun openConversation(id: String) {
+            runOnUiThread { conversation.openConversation(id); lastPushedState = null; pushState() }
+        }
+        @JavascriptInterface fun deleteConversation(id: String) {
+            runOnUiThread {
+                conversation.deleteConversation(id)
+                lifecycleScope.launch(Dispatchers.IO) {
+                    refreshLists(); withContext(Dispatchers.Main) { lastPushedState = null; pushState() }
+                }
+            }
+        }
+        @JavascriptInterface fun eraseAllData(): String = uiSync {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val repo = ai.osmo.data.HistoryRepository(db)
+                repo.conversations().forEach { repo.deleteConversation(it.id) }
+                db.preferences().put(ai.osmo.data.PreferenceEntity("goals_json", "[]"))
+                db.preferences().put(ai.osmo.data.PreferenceEntity("memories_json", "[]"))
+                goalsJson = "[]"; memoriesJson = "[]"; applyMemories(); refreshLists()
+                withContext(Dispatchers.Main) {
+                    conversation.newConversation(); lastPushedState = null; pushState()
+                }
+            }
+            "ok:erased"
+        }
+        @JavascriptInterface fun launchApp(pkg: String): String = uiSync {
+            val intent = packageManager.getLaunchIntentForPackage(pkg)
+                ?: return@uiSync "error:App cannot be launched"
+            startActivity(intent); "ok:launched"
+        }
+        @JavascriptInterface fun openPermission(kind: String) {
+            runOnUiThread {
+                when (kind) {
+                    "accessibility" -> runCatching {
+                        startActivity(ai.osmo.control.PermissionChecker.accessibilitySettingsIntent()) }
+                    "overlay" -> runCatching {
+                        startActivity(ai.osmo.control.PermissionChecker.overlaySettingsIntent(this@WebOsmoActivity)) }
+                    "notifAccess" -> runCatching { startActivity(
+                        Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    "screenShare" -> if (ai.osmo.control.ScreenCaptureService.instance != null)
+                        stopScreenShare() else startScreenShare()
+                    "mic" -> requestMic()
+                    "camera" -> requestCamera()
+                    "notifications" -> if (android.os.Build.VERSION.SDK_INT >= 33)
+                        ActivityCompat.requestPermissions(this@WebOsmoActivity,
+                            arrayOf(Manifest.permission.POST_NOTIFICATIONS), 46)
+                        else toastJs("Notifications are allowed on this Android version")
+                    "location" -> ActivityCompat.requestPermissions(this@WebOsmoActivity,
+                        arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), 47)
+                    else -> toastJs("Unknown permission")
+                }
+                lastPushedState = null
+                webView.postDelayed({ pushState() }, 800)
             }
         }
         @JavascriptInterface fun openComposeFallback() {
