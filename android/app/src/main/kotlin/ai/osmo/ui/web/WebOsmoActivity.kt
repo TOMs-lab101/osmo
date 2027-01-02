@@ -73,6 +73,15 @@ class WebOsmoActivity : ComponentActivity() {
             settings.mediaPlaybackRequiresUserGesture = true
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    // Real approval card logic (small asset; index.html is
+                    // the preserved mockup and stays untouched).
+                    runCatching {
+                        val js = assets.open("osmo-ui/approval.js").bufferedReader().readText()
+                        view.evaluateJavascript(js, null)
+                    }
+                    lastPushedState = null; pushState()
+                }
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val url = request.url.toString()
                     if (url.startsWith("file:///android_asset/osmo-ui/")) return false
