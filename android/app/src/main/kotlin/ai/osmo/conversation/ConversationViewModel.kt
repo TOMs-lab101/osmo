@@ -593,6 +593,15 @@ class ConversationViewModel(
      */
     /** Pending approval description for the Approvals section, if any. */
     fun pendingApproval(): String? = coordinator?.pendingApprovalDescription()
+    fun pendingApprovalInfo() = coordinator?.pendingApprovalInfo()
+    /** Card decision: only the exact pending id may decide; stale/expired
+     *  cards fail closed. Execution result arrives as normal agent
+     *  messages from the coordinator - never claimed before it runs. */
+    fun decideApproval(id: Long, approve: Boolean): Boolean {
+        val info = coordinator?.pendingApprovalInfo() ?: return false
+        if (info.id != id) return false
+        onDraftChange(if (approve) "approve" else "deny"); sendMessage(); return true
+    }
 
     private fun controlCoordinatorProvider(): ControlCoordinator {
         val service = OsmoAccessibilityService.instance
