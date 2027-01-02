@@ -46,13 +46,10 @@ fun OsmoApp(
     OsmoTheme(appearance) {
         when (overlay) {
             "settings" -> { BackHandler { overlay = null }
-                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    AppearanceRow(appearance) { appearance = it }
-                    Box(Modifier.weight(1f)) {
-                        SettingsScreen(settingsViewModel, onClose = { overlay = null },
-                            onSelectModel = { conversationViewModel.selectModel(it); settingsViewModel.selectModel(it) })
-                    }
-                }; return@OsmoTheme }
+                SettingsScreen(settingsViewModel, onClose = { overlay = null },
+                    appearance = appearance, onAppearance = { appearance = it },
+                    onSelectModel = { conversationViewModel.selectModel(it); settingsViewModel.selectModel(it) })
+                return@OsmoTheme }
             "history" -> { BackHandler { overlay = null }
                 HistoryScreen(history = history, onClose = { overlay = null }); return@OsmoTheme }
             "apps" -> { BackHandler { overlay = null }
@@ -85,22 +82,6 @@ fun OsmoApp(
             onImages = { overlay = "apps" },
             approvalsBadge = if (conversationViewModel.pendingApproval() != null) 1 else 0,
         )
-    }
-}
-
-@Composable
-private fun AppearanceRow(current: OsmoAppearance, onPick: (OsmoAppearance) -> Unit) {
-    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Appearance", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(end = 8.dp, top = 8.dp))
-        OsmoAppearance.entries.forEach { a ->
-            val sel = a == current
-            Text(a.name.lowercase().replaceFirstChar { it.uppercase() },
-                color = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.clip(RoundedCornerShape(50))
-                    .background(if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { onPick(a) }.padding(horizontal = 14.dp, vertical = 8.dp))
-        }
     }
 }
 
