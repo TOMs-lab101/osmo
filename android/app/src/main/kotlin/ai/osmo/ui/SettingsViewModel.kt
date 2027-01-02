@@ -77,6 +77,7 @@ class SettingsViewModel(
 
     /** Per provider id: probe generation; results from superseded probes are discarded. */
     private val probeGeneration = mutableMapOf<String, Int>()
+    private val probeInFlight = mutableSetOf<String>()
 
     /** Last real [listModels] result per provider id (view state only). */
     private val discoveredModels = mutableMapOf<String, List<ModelInfo>>()
@@ -160,11 +161,23 @@ class SettingsViewModel(
      * the same provider has been started.
      */
     private fun probe(id: String) {
+        // Auto-probe on add + explicit test must not race two real calls.
+        if (!probeInFlight.add(id)) return
         val generation = (probeGeneration[id] ?: 0) + 1
         probeGeneration[id] = generation
 
         uiScope.launch {
-            val config = appRuntime.configs().firstOrNull { it.id == id } ?: return@launch
+            val config = appRuntime.configs().firstOrNull { it.id == id }
+            if (config == null) { probeInFlight.remove(id); return@launch }
+            // No credential for a remote endpoint: untried, no network call.
+            // Local endpoints (Ollama/LM Studio) legitimately need no key.
+            val local = config.apiBaseUrl.contains("localhost") ||
+                config.apiBaseUrl.contains("127.0.0.1") || config.apiBaseUrl.contains("10.0.2.2")
+            if (!local && !appRuntime.hasCredential(id)) {
+                probeInFlight.remove(id)
+                update { it.copy(connectionStatus = it.connectionStatus + (id to ConnectionStatus.Idle)) }
+                return@launch
+            }
             update { it.copy(connectionStatus = it.connectionStatus + (id to ConnectionStatus.Testing)) }
             try {
                 val provider = appRuntime.buildProvider(config)
@@ -176,6 +189,7 @@ class SettingsViewModel(
                         ProviderId(id),
                     )
                 }
+                probeInFlight.remove(id)
                 if (probeGeneration[id] != generation) return@launch
                 discoveredModels[id] = models
                 update { current ->
@@ -185,13 +199,15 @@ class SettingsViewModel(
                     )
                 }
             } catch (e: CancellationException) {
-                throw e
+                probeInFlight.remove(id); throw e
             } catch (e: ProviderException) {
+                probeInFlight.remove(id)
                 if (probeGeneration[id] != generation) return@launch
                 update {
                     it.copy(connectionStatus = it.connectionStatus + (id to ConnectionStatus.Failed(e.error.code, e.error.message)))
                 }
             } catch (e: Exception) {
+                probeInFlight.remove(id)
                 if (probeGeneration[id] != generation) return@launch
                 update {
                     it.copy(connectionStatus = it.connectionStatus + (id to ConnectionStatus.Failed(ProviderErrorCode.UNKNOWN, e.message ?: "Unknown error.")))
