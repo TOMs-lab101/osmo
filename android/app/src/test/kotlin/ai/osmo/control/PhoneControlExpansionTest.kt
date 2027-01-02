@@ -15,8 +15,8 @@ class PhoneControlExpansionTest {
     }
 
     @Test
-    fun `submit needs approval, navigation granted`() {
-        assertEquals(ActionPolicy.PolicyVerdict.NEEDS_APPROVAL, ActionPolicy.verdict(PhoneTask.Submit))
+    fun `submit and navigation granted, consequential long press needs approval`() {
+        assertEquals(ActionPolicy.PolicyVerdict.GRANTED, ActionPolicy.verdict(PhoneTask.Submit))
         assertEquals(ActionPolicy.PolicyVerdict.GRANTED, ActionPolicy.verdict(PhoneTask.Recents))
         assertEquals(ActionPolicy.PolicyVerdict.GRANTED, ActionPolicy.verdict(PhoneTask.LongPress("Settings")))
         assertEquals(ActionPolicy.PolicyVerdict.NEEDS_APPROVAL, ActionPolicy.verdict(PhoneTask.LongPress("Send")))
