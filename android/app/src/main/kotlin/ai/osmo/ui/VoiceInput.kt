@@ -19,7 +19,7 @@ class VoiceInput(context: Context) {
 
     val isAvailable: Boolean get() = recognizer != null
 
-    fun start(onText: (String) -> Unit, onError: (String) -> Unit, onListening: (Boolean) -> Unit) {
+    fun start(onText: (String) -> Unit, onError: (String) -> Unit, onListening: (Boolean) -> Unit, onPartial: (String) -> Unit = {}) {
         val active = recognizer ?: run { onError("Voice input is not available on this device."); return }
         active.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) = onListening(true)
@@ -46,12 +46,14 @@ class VoiceInput(context: Context) {
                     ?.firstOrNull()
                 if (text.isNullOrBlank()) onError("I didn't catch that. Try again.") else onText(text)
             }
-            override fun onPartialResults(partialResults: Bundle?) = Unit
+            override fun onPartialResults(partialResults: Bundle?) {
+                partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let(onPartial)
+            }
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         }
         active.startListening(intent)
     }
