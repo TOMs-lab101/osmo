@@ -81,7 +81,7 @@ class ControlToolGatewayTest {
             treeSupplier = { TestTrees.node(children = listOf(TestTrees.row("Display"))) }
         }
         val coordinator = coordinator(session)
-        val result = ControlToolGateway { coordinator }.execute(tapCall("Display"), tapDefinition())
+        val result = ControlToolGateway { coordinator }.execute(tapCall("Send"), tapDefinition())
 
         assertEquals(ToolExecutionStatus.REQUIRES_APPROVAL, result.status)
         val text = result.content.filterIsInstance<MessageContent.Text>().joinToString { it.text }
